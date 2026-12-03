@@ -68,3 +68,23 @@ test('upgrade clicks apply once and final HUD reflects damage', () => {
 test('unavailable storage does not prevent starting or completing a run', () => {
   const g=boot();g.run(`localStorage.setItem=()=>{throw Error('blocked')};start();score=500;finish(true)`);assert.equal(g.run('state'),'end');
 });
+test('+20 recruits at visual front contact, updates HUD and adds exactly 20 rendered members', () => {
+  const g=boot();
+  g.run(`start();x=target=-.5;objects=[{type:'boss',z:155,hp:9999,max:9999},{type:'gate',z:formation().front+.6,left:{n:20},right:{n:2,m:true}}]`);
+  assert.equal(g.run('squadMembers().length'),12);
+  g.run('update(.02)');assert.equal(g.run('count'),12);
+  g.run('update(.04)');assert.equal(g.run('count'),32);
+  assert.equal(g.elements.count.textContent,32);assert.equal(g.run('squadMembers().length'),32);
+  assert.equal(g.run('recruitFrom'),12);assert.ok(g.run('recruitPulse')>0);
+  g.run('update(.04)');assert.equal(g.run('count'),32);
+});
+test('crowds above 100 continue growing visually up to the explicit 250 cap', () => {
+  const g=boot();g.run(`start();count=110;x=-.5;applyGate({left:{n:20},right:{n:2,m:true}})`);
+  assert.equal(g.run('count'),130);assert.equal(g.run('squadMembers().length'),130);
+  g.run(`count=240;applyGate({left:{n:20},right:{n:2,m:true}})`);assert.equal(g.run('count'),250);assert.equal(g.run('squadMembers().length'),250);
+  g.run(`applyGate({left:{n:20},right:{n:2,m:true}})`);assert.match(g.elements.toast.textContent,/MAX/);
+});
+test('one gate uses one chosen lane even if input moves after contact', () => {
+  const g=boot();g.run(`start();x=target=-.5;const gate={left:{n:20},right:{n:3,m:true}};applyGate(gate);x=target=.5;applyGate(gate)`);
+  assert.equal(g.run('count'),32);
+});

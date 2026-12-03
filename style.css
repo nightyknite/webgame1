@@ -527,3 +527,12 @@ h1 {
 }
 
 }
+
+/* Keep the input surface above the page background and below every UI panel. */
+canvas { z-index:0; }
+header, #hud, #menu, .panel, footer, #bossHud, #toast, #guide { z-index:2; }
+body:not(.playing) main:after { z-index:1; pointer-events:none; }
+#guide { position:absolute; bottom:62px; left:50%; transform:translateX(-50%); padding:10px 18px; border:1px solid #c6e9fc26; border-radius:30px; background:#10213bcc; color:#d2e5f4; font-size:12px; pointer-events:none; white-space:nowrap; }
+body:not(.playing) #guide { display:none; }
+.panel { z-index:5; }
+@media(max-width:760px) { #guide { bottom:44px; font-size:11px; } }

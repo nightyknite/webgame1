@@ -1,6 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const canvas = $('game'), ctx = canvas.getContext('2d');
+const canvas = $('game');
+let ctx = canvas.getContext('2d');
+const characterCache = new Map();
 const themes = [
   { name: 'NEON HARBOR', sky: '#0d1734', glow: '#38dfed', road: '#334b70' },
   { name: 'SUNSET INDUSTRY', sky: '#301b38', glow: '#ffb276', road: '#654457' },
@@ -11,7 +13,8 @@ let x = 0, target = 0, count = 12, distance = 0, stage = 0, score = 0, kills = 0
 let objects = [], bullets = [], particles = [], floats = [], shot = 0, shake = 0, flash = 0;
 let weapon = 1, fireRate = 1, shield = 0, bossClock = 0, attack = null, toastTime = 0;
 let best = 0, muted = false, audio;
-const keys = new Set(), END = 155;
+const keys = new Set(), END = 155, MAX_SQUAD = 250;
+let recruitPulse = 0, recruitFrom = 12, gateEchoes = [];
 try { best = Number(localStorage.getItem('crowdrush-best')) || 0; } catch {}
 $('best').textContent = best.toLocaleString();
 function resize() {
@@ -60,11 +63,39 @@ function burst(px, z, color, amount = 18) {
 }
 function announce(text) { $('toast').textContent = text; toastTime = 1.6; }
 function floating(text, px, z, color = '#b6ff76') { floats.push({ text, x: px, z, life: 1, color }); }
+// One formation definition drives both rendering and gate contact.
+function formation(n = count) {
+  const columns = Math.min(16, Math.max(1, Math.ceil(Math.sqrt(n * 1.1))));
+  const rows = Math.ceil(n / columns);
+  return { columns, rows, front: Math.max(0, rows - 1) * .48, spacing: Math.min(.12, .95 / columns) };
+}
+function squadMembers(n = count, center = x) {
+  const f = formation(n);
+  return Array.from({ length: n }, (_, i) => ({
+    index: i, x: center + (i % f.columns - (f.columns - 1) / 2) * f.spacing,
+    z: Math.floor(i / f.columns) * .48
+  }));
+}
+function applyGate(o) {
+  if (o.done) return;
+  o.done = true;
+  const selected = x < 0 ? o.left : o.right, before = count;
+  count = Math.max(0, Math.min(MAX_SQUAD, selected.m ? count * selected.n : count + selected.n));
+  recruitFrom = before; recruitPulse = 1;
+  const delta = count - before, sign = delta >= 0 ? '+' : '';
+  gateEchoes.push({ x: x < 0 ? -.5 : .5, z: o.z, life: .65, text: count === MAX_SQUAD && delta === 0 ? 'MAX 250' : `${sign}${delta}` });
+  floating(`${sign}${delta} JOINED`, x, formation().front, delta < 0 ? '#ff8394' : '#bdff80');
+  announce(count === MAX_SQUAD ? `${before} → 250人 · MAX` : `${before} → ${count}人`);
+  burst(x, o.z, delta < 0 ? '#ff8394' : '#bdff80', 40);
+  tone(delta < 0 ? 150 : 750, .18, 'triangle'); score += 50;
+  updateHud();
+  if (!count) finish(false);
+}
 function makeLevel() {
-  objects = []; bullets = []; particles = []; floats = []; distance = 0; bossClock = 0; attack = null;
+  objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; bossClock = 0; attack = null;
   for (let i = 0; i < 5; i++) {
     const z = 20 + i * 25;
-    objects.push({ type: 'gate', z, left: i % 2 ? { n: 2, m: true } : { n: 15 + stage * 5 }, right: i % 2 ? { n: -18 - stage * 4 } : { n: 2, m: true } });
+    objects.push({ type: 'gate', z, left: i % 2 ? { n: 2, m: true } : { n: 20 + stage * 5 }, right: i % 2 ? { n: -18 - stage * 4 } : { n: 2, m: true } });
     const hp = (35 + i * 16) * (1 + stage * .65);
     objects.push({ type: 'enemy', z: z + 11, x: i % 2 ? -.5 : .5, hp, max: hp });
     if (i > 0) objects.push({ type: 'barrier', z: z + 17, x: i % 2 ? .5 : -.5 });
@@ -78,7 +109,7 @@ function makeLevel() {
 }
 function start() {
   enableSound(); stage = 0; count = 12; weapon = 1; fireRate = 1; shield = 0; score = 0; kills = 0;
-  x = target = 0; shot = 0; state = 'play'; paused = false; shake = flash = 0;
+  x = target = 0; shot = 0; recruitPulse = 0; recruitFrom = 12; state = 'play'; paused = false; shake = flash = 0;
   document.body.classList.add('playing'); $('result').hidden = true; $('upgrade').hidden = true;
   $('pause').textContent = 'Ⅱ'; $('pausePanel').hidden = true; keys.clear(); makeLevel(); announce('STAGE 01 · NEON HARBOR');
 }
@@ -87,6 +118,7 @@ function updateHud() {
   $('shield').textContent = shield ? `SHIELD ${shield}` : 'AUTO FIRE';
   $('progress').style.width = Math.min(100, distance / (END - 17) * 100) + '%';
   $('score').textContent = score.toLocaleString();
+  $('count').style.color = recruitPulse > 0 ? '#d9ff9e' : '#a8f0ff';
 }
 function finish(win) {
   state = 'end'; updateHud(); $('bossHud').hidden = true;
@@ -135,7 +167,9 @@ canvas.addEventListener('pointermove', e => { if (dragging) move(e); });
 canvas.addEventListener('pointerup', () => dragging = false); canvas.addEventListener('pointercancel', () => dragging = false);
 function update(dt) {
   if (paused) return;
-  time += dt; shake = Math.max(0, shake - dt * 35); flash = Math.max(0, flash - dt);
+  time += dt; recruitPulse = Math.max(0, recruitPulse - dt);
+  gateEchoes.forEach(e => e.life -= dt); gateEchoes = gateEchoes.filter(e => e.life > 0);
+  shake = Math.max(0, shake - dt * 35); flash = Math.max(0, flash - dt);
   particles.forEach(p => { p.life -= dt; p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.vy * dt; p.vy -= dt * 230; });
   particles = particles.filter(p => p.life > 0); floats.forEach(p => p.life -= dt); floats = floats.filter(p => p.life > 0);
   if (toastTime > 0) { toastTime -= dt; if (toastTime <= 0) $('toast').textContent = ''; }
@@ -149,12 +183,9 @@ function update(dt) {
   for (const o of objects) {
     o.z -= speed * dt;
     if (o.done) continue;
-    if (o.type === 'gate' && o.z < .65) {
-      o.done = true; const g = x < 0 ? o.left : o.right, before = count;
-      count = Math.max(0, Math.min(250, g.m ? count * g.n : count + g.n));
-      floating(`${count >= before ? '+' : ''}${count - before}`, x, 0); announce(`${g.m ? '×' : g.n > 0 ? '+' : ''}${g.n} · ${count}人`);
-      burst(x, 0, '#a9ff65', 30); tone(650, .15, 'sine'); score += 50;
-      if (!count) { finish(false); return; }
+    if (o.type === 'gate' && o.z <= formation().front + .3) {
+      applyGate(o);
+      if (state !== 'play') return;
     }
     if ((o.type === 'barrier' || o.type === 'pickup') && o.z < .6) {
       o.done = true;
@@ -200,20 +231,94 @@ function update(dt) {
   }
   objects.forEach(o => o.hit = Math.max(0, (o.hit || 0) - dt)); bullets = bullets.filter(b => !b.dead && b.z < 80); updateHud();
 }
-function runner(px, z, size, color, phase, gun = false, hit = false) {
-  const p = project(px, z), s = p.s * size, bob = Math.sin(phase * 2) * 1.4 * s;
-  ctx.fillStyle = '#06132666'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 2, 13 * s, 5 * s, 0, 0, Math.PI * 2); ctx.fill();
-  const cy = p.y + bob, walk = Math.sin(phase) * 5 * s;
-  ctx.lineCap = 'round';
-  function limb(ax, ay, bx, by, tint, width) { line({ x: p.x + ax * s, y: cy + ay * s }, { x: p.x + bx * s, y: cy + by * s }, tint, width * s); }
-  limb(0, -18, -7, walk / s, '#167dba', 6); limb(1, -18, 7, -walk / s, color, 6);
-  limb(0, -31, 0, -16, hit ? '#fff' : color, 11);
-  limb(-3, -29, -10, -19, color, 5); limb(4, -29, 11, -24, color, 5);
-  const g = ctx.createRadialGradient(p.x - 3 * s, cy - 41 * s, 0, p.x, cy - 38 * s, 9 * s);
-  g.addColorStop(0, '#e7ffff'); g.addColorStop(.35, hit ? '#fff' : color); g.addColorStop(1, gun ? '#1978ac' : '#a8315f');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, cy - 40 * s, 8 * s, 0, Math.PI * 2); ctx.fill();
-  limb(-4, -39, 4, -39, '#132e4e', 3);
-  if (gun) { limb(10, -23, 10, -38, '#14243b', 5); limb(10, -38, 10, -42, '#8ceeff', 3); if (shot > .23 / fireRate - .05 && state === 'play') { ctx.fillStyle = '#fff0a0'; ctx.beginPath(); ctx.arc(p.x + 10 * s, cy - 45 * s, 4 * s, 0, 7); ctx.fill(); } }
+// Layered, shaded human silhouettes: articulated legs, uniform, face and equipment.
+function runner(px, z, size, color, phase, gun = false, hit = false, variant = 0, spawn = 0) {
+  if (!document.createElement) return paintRunner(px,z,size,color,phase,gun,hit,variant,spawn);
+  const frame = Math.floor(((phase % (Math.PI*2)) + Math.PI*2) % (Math.PI*2) / (Math.PI*2) * 8);
+  const muzzle = gun && shot > .23 / fireRate - .035 && state === 'play' && bullets.length > 0;
+  const key = `${color}:${frame}:${gun}:${hit}:${variant%12}:${weapon>2}:${muzzle}`;
+  let sprite = characterCache.get(key);
+  if (!sprite) {
+    sprite = document.createElement('canvas'); sprite.width = 144; sprite.height = 168;
+    const mainContext = ctx;
+    try {
+      ctx = sprite.getContext('2d'); ctx.scale(1.5,1.5);
+      paintRunner(0,0,1,color,frame*Math.PI/4,gun,hit,variant,0,true);
+    } finally { ctx = mainContext; }
+    if(characterCache.size >= 256) characterCache.delete(characterCache.keys().next().value);
+    characterCache.set(key,sprite);
+  }
+  const p=project(px,z), sizeOnScreen=p.s*size;
+  ctx.drawImage(sprite,p.x-48*sizeOnScreen,p.y-96*sizeOnScreen,96*sizeOnScreen,112*sizeOnScreen);
+  if(spawn>0) {
+    ctx.strokeStyle=`rgba(185,255,135,${spawn})`;ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(p.x,p.y,22*sizeOnScreen,8*sizeOnScreen,0,0,Math.PI*2);ctx.stroke();
+  }
+}
+function paintRunner(px, z, size, color, phase, gun = false, hit = false, variant = 0, spawn = 0, sprite = false) {
+  const p = sprite ? {x:48,y:96,s:1} : project(px, z), s = p.s * size;
+  const stride = Math.sin(phase), bob = Math.abs(Math.cos(phase)) * 2;
+  ctx.save(); ctx.translate(p.x, p.y);
+  ctx.fillStyle = '#07142355'; ctx.beginPath(); ctx.ellipse(0, 2, 17 * s, 6 * s, -.12, 0, Math.PI * 2); ctx.fill();
+  if (spawn > 0) {
+    ctx.strokeStyle = `rgba(178,255,122,${spawn})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 0, (22 + (1 - spawn) * 16) * s, 9 * s, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.scale(s, s); ctx.translate(0, -bob);
+  const skin = ['#dba27d', '#a86c4d', '#efbd93', '#bc8665'][variant % 4];
+  const coat = hit ? '#f6ffff' : color;
+  function rounded(ax, ay, w, h, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(ax, ay, w, h, r); ctx.fill(); }
+  function segment(ax, ay, bx, by, width, fill) { ctx.lineCap = 'round'; line({x:ax,y:ay},{x:bx,y:by},fill,width); }
+  // Two-piece trousers bend at the knee instead of a single stick leg.
+  for (const side of [-1, 1]) {
+    const swing = stride * side, hip = side * 6, knee = hip + swing * 3;
+    const foot = hip - swing * 5, footY = -2 - Math.max(0, swing) * 6;
+    segment(hip, -27, knee, -15 + swing * 2, 10, side < 0 ? '#182e46' : '#29435b');
+    segment(knee, -15 + swing * 2, foot, footY - 3, 8, '#223b50');
+    rounded(knee - 4, -18 + swing * 2, 8, 6, 2, '#50687b');
+    rounded(foot - 5, footY - 5, 12, 8, 3, '#101d2e');
+    rounded(foot - 5, footY + 1, 12, 2, 1, '#718395');
+  }
+  // Tailored jacket, shoulders, chest plate, belt and pouches.
+  const jacket = ctx.createLinearGradient(-15, 0, 15, 0);
+  jacket.addColorStop(0, '#153d60'); jacket.addColorStop(.4, coat); jacket.addColorStop(1, '#214c69');
+  poly([{x:-11,y:-50},{x:10,y:-50},{x:14,y:-42},{x:10,y:-25},{x:-10,y:-25},{x:-14,y:-42}], jacket);
+  segment(-12, -46, -17, -34 + stride * 2, 10, coat);
+  segment(-17, -34 + stride * 2, -9, -29, 7, '#253c50');
+  rounded(-12, -33, 7, 7, 3, skin);
+  segment(12, -45, 18, -35, 10, coat);
+  segment(18, -35, 13, -29, 7, '#253c50');
+  rounded(10, -33, 7, 7, 3, skin);
+  rounded(-9, -46, 18, 19, 3, gun ? '#1c3549' : '#503149');
+  rounded(-7, -44, 14, 8, 2, gun ? '#41667a' : '#875273');
+  rounded(-7, -34, 6, 7, 1, '#658191'); rounded(2, -34, 6, 7, 1, '#658191');
+  rounded(-11, -27, 22, 4, 1, '#182535'); rounded(-2, -27, 5, 4, 1, '#c2b47e');
+  line({x:-10,y:-47},{x:-8,y:-29},'#94c1ce',1.5);
+  rounded(9, -48, 5, 5, 1, gun ? '#baff7c' : '#ff9a9f');
+  // Skin, ears, hairline, brows, eyes and a nose remain visible at close range.
+  rounded(-4, -56, 8, 9, 2, skin);
+  rounded(-10, -65, 20, 17, 6, skin);
+  rounded(-12, -61, 4, 7, 2, skin); rounded(9, -61, 4, 7, 2, skin);
+  rounded(-10, -70, 21, 10, 5, ['#282b32','#332720','#544132'][variant % 3]);
+  rounded(-10, -64, 3, 8, 1, '#332b29');
+  rounded(-9, -68, 20, 5, 2, gun ? '#3e6b80' : '#733d61');
+  segment(-6, -60, -2, -60, 1.5, '#5d3e36'); segment(3, -60, 7, -60, 1.5, '#5d3e36');
+  rounded(-5, -58, 2, 2, .5, '#1b2633'); rounded(4, -58, 2, 2, .5, '#1b2633');
+  segment(1,-57,2,-54,1.5,'#ac7356'); segment(-3,-51,4,-51,1,'#754d42');
+  rounded(10, -62, 4, 9, 2, '#182d3d'); segment(12,-55,6,-52,1.5,'#182d3d');
+  // Rifle, grip, magazine and muzzle.
+  if (gun) {
+    ctx.save(); ctx.translate(15,-35); ctx.rotate(-.18);
+    rounded(-3,-17,7,26,2,'#172534'); rounded(-2,-28,4,13,1,'#718e9f');
+    rounded(-5,-10,4,12,1,'#273c4b'); rounded(3,-8,6,9,1,'#314b5e');
+    rounded(-2,-18,5,4,1,weapon > 2 ? '#d4a6ff' : '#a5e5ff');
+    if (shot > .23 / fireRate - .035 && state === 'play' && bullets.length) {
+      poly([{x:0,y:-40},{x:4,y:-30},{x:9,y:-32},{x:3,y:-24},{x:-5,y:-31}], '#ffe8a0');
+      ctx.fillStyle='#fffce4'; ctx.beginPath(); ctx.arc(0,-29,3,0,7);ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
 }
 function scenery() {
   const theme = themes[stage], bg = ctx.createLinearGradient(0, 0, 0, H);
@@ -221,19 +326,58 @@ function scenery() {
   const sun = ctx.createRadialGradient(W * .7, H * .25, 5, W * .7, H * .25, H * .35);
   sun.addColorStop(0, theme.glow + '40'); sun.addColorStop(1, theme.glow + '00'); ctx.fillStyle = sun; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = theme.glow + '60'; ctx.beginPath(); ctx.arc(W * .7, H * .25, 42, 0, 7); ctx.fill();
-  for (let i = 0; i < 35; i++) {
-    const xx = i * W / 34, height = 25 + (Math.sin(i * 71) + 1) * 45;
-    ctx.fillStyle = i % 2 ? '#172c47' : '#20344e'; ctx.fillRect(xx, H * .4 - height, W / 32, height + 20);
-    ctx.fillStyle = theme.glow + '40'; for (let j = 0; j < 4; j++) ctx.fillRect(xx + 6, H * .4 - height + 12 + j * 14, 3, 4);
+  // Distant stars and three layers of architecture establish scale and depth.
+  for (let i = 0; i < 65; i++) {
+    const sx = ((i * 173.71) % 1) * W, sy = ((i * 97.31) % 1) * H * .28;
+    ctx.fillStyle = i % 3 ? '#d5edff55' : '#d5edff99'; ctx.fillRect(sx, sy, i % 3 ? 1 : 2, 1);
   }
-  for (let i = 0; i < 20; i++) { const yy = H * .43 + (i / 20) ** 2 * H * .6; line({ x: 0, y: yy }, { x: W, y: yy }, '#75c6dd0c'); }
+  for (let layer = 0; layer < 3; layer++) {
+    const base = H * (.33 + layer * .035);
+    for (let i = 0; i < 22; i++) {
+      const xx = i * W / 20 - 15 + layer * 14, bw = W / 28 + (i % 3) * 6;
+      const height = (28 + (Math.sin(i * 71 + layer) + 1) * 48) * (.6 + layer * .22);
+      ctx.fillStyle = ['#233b56', '#1b344e', '#152c44'][layer]; ctx.fillRect(xx, base - height, bw, height + 25);
+      ctx.fillStyle = '#4b708944'; ctx.fillRect(xx + bw - 4, base - height, 4, height);
+      ctx.fillStyle = '#87c8e233'; ctx.fillRect(xx, base - height, bw, 2);
+      if (i % 3 === 0) { line({x:xx+bw/2,y:base-height},{x:xx+bw/2,y:base-height-20},'#48647b',1); ctx.fillStyle='#ff8b7e';ctx.fillRect(xx+bw/2-1,base-height-21,2,2); }
+      for (let row = 0; row < height / 11 - 1; row++) for (let col = 0; col < 4; col++) {
+        ctx.fillStyle = (row + col + i) % 3 ? theme.glow + '45' : '#ffe7a680';
+        ctx.fillRect(xx + 5 + col * (bw - 9) / 4, base - height + 8 + row * 11, 3, 4);
+      }
+    }
+  }
+  for (const side of [-1,1]) {
+    const cx = W * (side < 0 ? .13 : .87), cy = H * .39;
+    line({x:cx,y:cy},{x:cx,y:cy-100},'#284258',6);
+    line({x:cx-48,y:cy-90},{x:cx+66,y:cy-90},'#345069',5);
+    line({x:cx,y:cy-115},{x:cx-48,y:cy-90},'#345069',2);
+    line({x:cx,y:cy-115},{x:cx+66,y:cy-90},'#345069',2);
+    line({x:cx+50,y:cy-90},{x:cx+50,y:cy-45},'#587187',1);
+  }
+  for (let i = 0; i < 65; i++) {
+    const yy = H * .42 + (i / 65) ** 2 * H * .6, xx = (Math.sin(i * 27) + 1) * W * .5;
+    line({x:xx,y:yy},{x:xx+15+(i%5)*12,y:yy},i%3 ? '#72cbd21a' : '#b3f5f72c',1);
+  }
   for (let z = 85; z > -8; z -= 6) {
     const zz = z - (distance % 6), a = project(-1, zz), b = project(1, zz), c = project(1, zz + 6), d = project(-1, zz + 6);
-    poly([a, b, c, d], Math.round(z / 6) % 2 ? theme.road : '#3b5676');
+    poly([a, b, c, d], Math.round(z / 6) % 2 ? theme.road : '#364d68');
     line(a, b, '#a4daff12', 1);
     for (const side of [-1, 1]) {
       box(side * 1.06, zz, .08, 5.9, 12, '#182c46', theme.glow);
-      if (z % 12 === 1) box(side * 1.8, zz, .45, 2, 70, '#172d49', '#345775');
+      if (z % 12 === 1) {
+        box(side * 1.45, zz, .34, 2, 26, '#183149', '#3e5f72');
+        const foot=project(side*1.12,zz), lamp=project(side*1.12,zz,95), tip=project(side*.96,zz,95);
+        line(foot,lamp,'#263e53',Math.max(1,4*foot.s)); line(lamp,tip,'#4a6b7d',3*foot.s);
+        line(tip,project(side*.96,zz,91),'#c8fcf1',5*foot.s);
+        poly([project(side*.98,zz-1),project(side*.65,zz-1),project(side*.8,zz+2)],'#a1e8e709');
+      }
+    }
+    for (const side of [-1,1]) {
+      const a = project(side*.91,zz), b=project(side*.91,zz+4);
+      line(a,b,'#abc3c539',Math.max(1,2*a.s));
+      if(z%12===1) for(let j=0;j<3;j++) {
+        line(project(side*.98,zz+j*.5),project(side*.9,zz+j*.5+.3),'#ffdb783c',3*a.s);
+      }
     }
     const p = project(0, zz + 1), q = project(0, zz + 3); line(p, q, '#cae8ff35', Math.max(1, 3 * p.s));
   }
@@ -251,8 +395,12 @@ function drawObject(o) {
       const gate = side < 0 ? o.left : o.right, px = side * .5, p = project(px, o.z), color = gate.n < 0 ? '#ff647e' : gate.m ? '#aaed6d' : '#51def6';
       const a = project(px - .46, o.z), b = project(px + .46, o.z), aa = project(px - .46, o.z, 115), bb = project(px + .46, o.z, 115);
       const g = ctx.createLinearGradient(0, aa.y, 0, a.y); g.addColorStop(0, color + 'a0'); g.addColorStop(1, color + '15'); poly([a, b, bb, aa], g);
+      box(px-.46,o.z,.035,.5,115,'#1c3447',color);
+      box(px+.46,o.z,.035,.5,115,'#1c3447',color);
+      for(let scan=1;scan<6;scan++) line(project(px-.44,o.z,scan*17),project(px+.44,o.z,scan*17),color+'30',1);
+      line(a,b,color,6*p.s);
       line(a, aa, color, 4 * p.s); line(b, bb, color, 4 * p.s); line(aa, bb, color, 5 * p.s);
-      label((gate.m ? '×' : gate.n > 0 ? '+' : '') + gate.n, p.x, p.y - 45 * p.s, 42 * p.s);
+      label((gate.m ? '×' : gate.n > 0 ? '+' : '') + gate.n, p.x, p.y - 45 * p.s, 46 * p.s);
       label(gate.m ? 'MULTIPLY' : gate.n > 0 ? 'RECRUIT' : 'DANGER', p.x, p.y - 88 * p.s, 10 * p.s, color);
     }
   } else if (o.type === 'barrier') {
@@ -262,8 +410,8 @@ function drawObject(o) {
   } else if (o.hp > 0) {
     const boss = o.type === 'boss', size = boss ? 3.8 : 1.3;
     runner(o.x, o.z, size, boss ? '#d887ff' : '#ff7797', time * 8, false, o.hit > 0);
-    if (!boss) { ctx.fillStyle = '#142239'; ctx.fillRect(p.x - 24 * p.s, p.y - 76 * p.s, 48 * p.s, 5); ctx.fillStyle = '#ff7896'; ctx.fillRect(p.x - 24 * p.s, p.y - 76 * p.s, 48 * p.s * Math.max(0, o.hp / o.max), 5); }
-    else { label('WARDEN 0' + (stage + 1), p.x, p.y - 195 * p.s, 20 * p.s, '#e5b6ff'); }
+    if (!boss) { ctx.fillStyle = '#142239'; ctx.fillRect(p.x - 24 * p.s, p.y - 104 * p.s, 48 * p.s, 5); ctx.fillStyle = '#ff7896'; ctx.fillRect(p.x - 24 * p.s, p.y - 104 * p.s, 48 * p.s * Math.max(0, o.hp / o.max), 5); }
+    else { label('WARDEN 0' + (stage + 1), p.x, p.y - 290 * p.s, 20 * p.s, '#e5b6ff'); }
   }
 }
 function draw() {
@@ -272,14 +420,20 @@ function draw() {
   const visible = state === 'menu' ? [{ type: 'gate', z: 13, left: { n: 20 }, right: { n: 3, m: true } }, { type: 'enemy', z: 29, x: .4, hp: 60, max: 60 }, { type: 'pickup', z: 5, x: -.6 }] : objects;
   [...visible].sort((a, b) => b.z - a.z).forEach(drawObject);
   for (const b of bullets) { const p = project(b.x, b.z, 25), q = project(b.x, b.z - 1.5, 25); line(p, q, weapon > 2 ? '#d0a0ff' : '#fff3a2', 3 * p.s); }
-  const n = state === 'menu' ? 40 : Math.min(count, 100), cols = Math.min(10, Math.ceil(Math.sqrt(n * 1.4)));
-  for (let i = n - 1; i >= 0; i--) {
-    const row = Math.floor(i / cols), col = i % cols;
-    runner((state === 'menu' ? .1 : x) + (col - (cols - 1) / 2) * .065, row * .45 - .25, .72, '#63d6f7', time * 12 + i, true);
+  const n = state === 'menu' ? 28 : count;
+  const members = squadMembers(n, state === 'menu' ? .1 : x);
+  const humanScale = Math.max(.5, Math.min(.94, scale / 400)) * (n > 100 ? .8 : 1);
+  for (let i = members.length - 1; i >= 0; i--) {
+    const m = members[i];
+    runner(m.x, m.z, humanScale, ['#4dabc2','#5da3b5','#477ca0'][i % 3], time * 10 + i * 1.7, true, false, i, i >= recruitFrom ? recruitPulse : 0);
+  }
+  for (const e of gateEchoes) {
+    const p = project(e.x, e.z, 60);
+    ctx.globalAlpha = e.life / .65; label(e.text, p.x, p.y - (1 - e.life / .65) * 65, 48 * p.s, '#ceff92'); ctx.globalAlpha = 1;
   }
   if (shield && state === 'play') { const p = project(x, 0); ctx.strokeStyle = '#a6ffb0aa'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(p.x, p.y - 25, scale * .28, 50, 0, 0, 7); ctx.stroke(); }
   const p = project(state === 'menu' ? .1 : x, -.8);
-  ctx.fillStyle = '#102438dd'; ctx.beginPath(); ctx.roundRect(p.x - 30, p.y + 10, 60, 30, 15); ctx.fill(); label(state === 'menu' ? '40' : String(count), p.x, p.y + 32, 21, '#b5f5ff');
+  ctx.fillStyle = '#102438dd'; ctx.beginPath(); ctx.roundRect(p.x - 30, p.y + 10, 60, 30, 15); ctx.fill(); label(state === 'menu' ? '28' : String(count), p.x, p.y + 32, 21, '#b5f5ff');
   for (const part of particles) { const p = project(part.x, part.z, part.y); ctx.globalAlpha = Math.min(1, part.life * 2); ctx.fillStyle = part.color; ctx.fillRect(p.x, p.y, 4 * p.s, 4 * p.s); }
   ctx.globalAlpha = 1;
   for (const f of floats) { const p = project(f.x, f.z, 80 + (1 - f.life) * 70); ctx.globalAlpha = f.life; label(f.text, p.x, p.y, 30, f.color); } ctx.globalAlpha = 1;
