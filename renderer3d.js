@@ -1,4 +1,6 @@
 import * as THREE from './vendor/three.module.js';
+import { createMonster } from './monster3d.js';
+export { createMonster };
 
 const WORLD_WIDTH = 6;
 const DEPTH = .75;
@@ -198,7 +200,14 @@ export class WorldModel {
     this.bulletBatch=new THREE.InstancedMesh(new THREE.SphereGeometry(1,6,4),new THREE.MeshBasicMaterial({color:0xffedac}),100);this.bulletBatch.frustumCulled=false;this.scene.add(this.bulletBatch);
     this.particleBatch=new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial({color:0xffffff}),400);this.particleBatch.frustumCulled=false;this.scene.add(this.particleBatch);
     this.temp=new THREE.Object3D();
-    this.warning=new THREE.Mesh(new THREE.PlaneGeometry(5.9,18),new THREE.MeshBasicMaterial({color:0xff365f,transparent:true,opacity:.35,depthWrite:false}));this.warning.rotation.x=-Math.PI/2;this.warning.position.y=.03;this.scene.add(this.warning);
+    this.warnings=[];
+    for(let i=0;i<3;i++) {
+      const warning=new THREE.Mesh(new THREE.PlaneGeometry(3.6,20),new THREE.MeshBasicMaterial({color:0xff365f,transparent:true,opacity:.35,depthWrite:false}));
+      warning.rotation.x=-Math.PI/2;warning.position.y=.03;warning.visible=false;this.scene.add(warning);this.warnings.push(warning);
+    }
+    this.weakLane=new THREE.Mesh(new THREE.PlaneGeometry(3.1,20),new THREE.MeshBasicMaterial({color:0x8dff77,transparent:true,opacity:.22,depthWrite:false}));this.weakLane.rotation.x=-Math.PI/2;this.weakLane.position.y=.035;this.weakLane.visible=false;this.scene.add(this.weakLane);
+    this.beams=[];
+    for(let i=0;i<2;i++){const beam=new THREE.Mesh(new THREE.CylinderGeometry(.18,.35,18,12),new THREE.MeshBasicMaterial({color:0xffa05b,transparent:true,opacity:.8}));beam.rotation.x=Math.PI/2;beam.visible=false;this.scene.add(beam);this.beams.push(beam);}
     this.recruitRing=new THREE.Mesh(new THREE.RingGeometry(.7,.76,48),new THREE.MeshBasicMaterial({color:0xc8ff94,transparent:true,side:THREE.DoubleSide,depthWrite:false}));this.recruitRing.rotation.x=-Math.PI/2;this.scene.add(this.recruitRing);
   }
   resize(w,h) {
@@ -235,18 +244,26 @@ export class WorldModel {
       let m=this.objectModels.get(o);
       if(!m){
         if(o.type==='gate') m=this.withSigns?gateModel(o):new THREE.Group();
-        else if(o.type==='enemy'||o.type==='boss')m=createHuman({enemy:true,boss:o.type==='boss'});
+        else if(o.type==='boss')m=createMonster(o.species??s.stage);
+        else if(o.type==='enemy')m=createHuman({enemy:true});
         else {m=new THREE.Group();if(o.type==='barrier'){box(m,0xf0796d,[0,.45,0],[3.8,.9,.6]);for(let i=-2;i<3;i++)box(m,0xffe5a0,[i*.65,.48,.31],[.25,.7,.025]).rotation.z=-.4;}
           else {box(m,0xffcf5b,[0,.6,0],[.75,.75,.75]);box(m,0xfff5bc,[0,.61,.4],[.16,.5,.02]);box(m,0xfff5bc,[0,.61,.4],[.5,.16,.02]);}}
         this.scene.add(m);this.objectModels.set(o,m);
       }
-      m.visible=!o.done&&o.z>-.5&&o.z<95&&(!(o.type==='enemy'||o.type==='boss')||o.hp>0);
+      m.visible=!o.done&&o.z>-.5&&o.z<95&&(!(o.type==='enemy'||o.type==='boss')||o.hp>0||o.mode==='dying');
       m.position.set((o.x||0)*WORLD_WIDTH,0,-o.z*DEPTH);
-      if(m.userData.animate){m.rotation.y=Math.PI;m.userData.animate(s.time*8);}
+      if(o.type==='boss')m.userData.animate(s.time,o);
+      else if(m.userData.animate){m.rotation.y=Math.PI;m.userData.animate(s.time*8);}
       if(o.type==='pickup'){m.rotation.y=s.time;m.position.y=.12+Math.sin(s.time*3)*.12;}
     }
-    this.warning.visible=!!s.attack;
-    if(s.attack){this.warning.position.set(s.attack.x*WORLD_WIDTH,.025,-5);this.warning.material.opacity=.2+Math.sin(s.time*20)*.12;}
+    this.warnings.forEach((warning,i)=>{
+      warning.visible=!!s.attack?.lanes?.[i] || (s.attack?.lanes?.[i]===0);
+      if(warning.visible){warning.position.set(s.attack.lanes[i]*WORLD_WIDTH,.03,-5);warning.material.opacity=s.attack.active?.62:.2+Math.sin(s.time*20)*.09;}
+    });
+    const boss=s.objects.find(o=>o.type==='boss');
+    this.weakLane.visible=boss?.mode==='exposed';
+    if(this.weakLane.visible)this.weakLane.position.set(boss.weakLane*WORLD_WIDTH,.035,-5);
+    this.beams.forEach((beam,i)=>{beam.visible=!!s.attack?.active&&['breath','nova','sweep'].includes(s.attack.kind)&&i<s.attack.lanes.length;if(beam.visible)beam.position.set(s.attack.lanes[i]*WORLD_WIDTH,.65,-5);});
     this.bulletBatch.count=Math.min(100,s.bullets.length);
     for(let i=0;i<this.bulletBatch.count;i++){const b=s.bullets[i];this.temp.position.set(b.x*WORLD_WIDTH,.9,-b.z*DEPTH);this.temp.scale.set(.045,.045,.35);this.temp.updateMatrix();this.bulletBatch.setMatrixAt(i,this.temp.matrix);}this.bulletBatch.instanceMatrix.needsUpdate=true;
     this.particleBatch.count=Math.min(400,s.particles.length);

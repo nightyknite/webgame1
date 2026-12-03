@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#10182e">
   <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
   <title>CROWD RUSH — Neon Offensive</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <main>
@@ -20,7 +20,7 @@
     <div class="distance"><small id="stage">03 SECTORS · ONE MISSION</small><div class="track"><i id="progress"></i></div><div class="loadout"><span id="weapon">LV.1 RIFLE</span><span id="shield">AUTO FIRE</span></div></div>
     <div class="scoreboard"><small>SCORE</small><strong id="score">0</strong><span>BEST <b id="best">0</b></span></div>
   </div>
-  <div id="bossHud" hidden><span>WARDEN · BOSS HEALTH</span><div><i id="bossHealth"></i></div></div>
+  <div id="bossHud" hidden><strong id="bossName">MONSTER</strong><span id="bossPhase"></span><div><i id="bossHealth"></i></div><p id="bossHint"></p></div>
   <div id="toast" aria-live="polite"></div>
   <img id="minaHero" src="assets/mina.webp" alt="ラベンダーの髪と白いジャケットの隊長ミナ">
   <section id="menu">
@@ -46,9 +46,9 @@
   <aside id="navigator"><img src="assets/mina.webp" alt=""><div><small>CAPTAIN MINA</small><p id="minaLine" aria-live="polite">私についてきて！ 一緒に突破しよう。</p></div></aside>
   <button id="skill" disabled><span>ミナの援護</span><strong id="skillValue">50%</strong><small>OVERDRIVE</small></button>
   <div id="guide">左右に移動してゲートを選択 · 射撃はオート</div>
-  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 04</span><span>MOVE SMART. GROW STRONG.</span></footer>
+  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 05</span><span>MOVE SMART. GROW STRONG.</span></footer>
 </main>
-<script src="game.js?v=4"></script>
-<script type="module" src="renderer3d.js?v=4"></script>
+<script src="game.js?v=5"></script>
+<script type="module" src="renderer3d.js?v=5"></script>
 </body>
 </html>

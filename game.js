@@ -11,7 +11,7 @@ const themes = [
 let W, H, scale, state = 'menu', paused = false, time = 0, last = 0;
 let x = 0, target = 0, count = 12, distance = 0, stage = 0, score = 0, kills = 0;
 let objects = [], bullets = [], particles = [], floats = [], shot = 0, shake = 0, flash = 0;
-let weapon = 1, fireRate = 1, shield = 0, bossClock = 0, attack = null, toastTime = 0;
+let weapon = 1, fireRate = 1, shield = 0, attack = null, toastTime = 0;
 let best = 0, muted = false, audio;
 const keys = new Set(), END = 155, MAX_SQUAD = 250;
 let recruitPulse = 0, recruitFrom = 12, gateEchoes = [];
@@ -102,7 +102,7 @@ function applyGate(o) {
   if (!count) finish(false);
 }
 function makeLevel() {
-  objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; bossClock = 0; attack = null;
+  objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
   for (let i = 0; i < 5; i++) {
     const z = 20 + i * 25;
     objects.push({ type: 'gate', z, left: i % 2 ? { n: 2, m: true } : { n: 20 + stage * 5 }, right: i % 2 ? { n: -18 - stage * 4 } : { n: 2, m: true } });
@@ -112,10 +112,10 @@ function makeLevel() {
   }
   objects.push({ type: 'pickup', z: 53, x: -.5 });
   objects.push({ type: 'pickup', z: 103, x: .5 });
-  const hp = 1300 * (1 + stage * .9);
-  objects.push({ type: 'boss', z: END, x: 0, hp, max: hp });
+  const hp = 4200 * (1 + stage * .75);
+  objects.push({ type: 'boss', z: END, x: 0, hp, max: hp, species:stage });
   $('stage').textContent = `0${stage + 1} / 03 · ${themes[stage].name}`;
-  $('bossHud').hidden = true; updateHud();
+  $('bossHud').hidden = true; document.body.classList.remove('boss-fight'); updateHud();
 }
 function start() {
   enableSound(); stage = 0; count = 12; weapon = 1; fireRate = 1; shield = 0; score = 0; kills = 0;
@@ -134,7 +134,7 @@ function updateHud() {
   $('skill').style.setProperty('--charge',`${skillCharge}%`);
 }
 function finish(win) {
-  state = 'end'; overdrive=0; speak(win?'やったね！ みんなで突破できた！':'あと少し！ もう一度、一緒に挑戦しよう。'); updateHud(); $('bossHud').hidden = true;
+  state = 'end'; overdrive=0; speak(win?'やったね！ みんなで突破できた！':'あと少し！ もう一度、一緒に挑戦しよう。'); updateHud(); $('bossHud').hidden = true; document.body.classList.remove('boss-fight');
   const total = score + count * 25;
   if (total > best) { best = total; try { localStorage.setItem('crowdrush-best', best); } catch {} }
   $('best').textContent = best.toLocaleString(); $('result').hidden = false;
@@ -144,7 +144,7 @@ function finish(win) {
   tone(win ? 900 : 140, .5, 'triangle');
 }
 function clearStage() {
-  score += 1000 * (stage + 1); updateHud(); attack = null; $('bossHud').hidden = true;
+  score += 1000 * (stage + 1); updateHud(); attack = null; $('bossHud').hidden = true; document.body.classList.remove('boss-fight');
   if (stage === 2) return finish(true);
   state = 'upgrade'; overdrive=0;speak('ナイスラン！ 次の作戦に備えて強化を選ぼう。'); $('upgrade').hidden = false; $('clearStage').textContent = `SECTOR 0${stage + 1} CLEAR`; updateHud();
   tone(1000, .4, 'triangle');
@@ -179,6 +179,87 @@ function move(e) { if(window.crowd3D){target=window.crowd3D.pointer(e.clientX);r
 canvas.addEventListener('pointerdown', e => { dragging = true; canvas.setPointerCapture(e.pointerId); move(e); });
 canvas.addEventListener('pointermove', e => { if (dragging) move(e); });
 canvas.addEventListener('pointerup', () => dragging = false); canvas.addEventListener('pointercancel', () => dragging = false);
+const BOSS_NAMES = ['甲殻巨獣 タイドブレイカー','灼熱竜 シンダーファング','虚空獣 アビス・アイ'];
+const BOSS_LANES = [-.62,0,.62];
+function nearestLane(value) { return BOSS_LANES.reduce((best,lane)=>Math.abs(lane-value)<Math.abs(best-value)?lane:best,0); }
+function bossPattern(boss) {
+  const sequences=[['slam','pincer','sweep'],['breath','sweep','slam'],['nova','pincer','breath']];
+  const kind=sequences[boss.species??stage][boss.round%3];
+  const aim=nearestLane(x);
+  let lanes;
+  if(kind==='slam') lanes=[aim];
+  else if(kind==='pincer') lanes=[-.62,.62];
+  else if(kind==='breath') lanes=aim<=0?[-.62,0]:[0,.62];
+  else { const safe=BOSS_LANES[(boss.round+1)%3]; lanes=BOSS_LANES.filter(l=>l!==safe); }
+  return {kind,lanes,width:.30,timer:boss.phase===3?.95:boss.phase===2?1.15:1.4,total:boss.phase===3?.95:boss.phase===2?1.15:1.4};
+}
+function updateBossHud(boss) {
+  $('bossHud').hidden=false; document.body.classList.add('boss-fight');
+  $('bossName').textContent=BOSS_NAMES[boss.species??stage];
+  $('bossPhase').textContent=`PHASE ${boss.phase} · 装甲 ${boss.armor}/2`;
+  $('bossHealth').style.width=Math.max(0,boss.hp/boss.max*100)+'%';
+  const exposed=boss.mode==='exposed';
+  $('bossHint').textContent=boss.mode==='dying'?'撃破！':exposed?`緑のレーンに移動してコアを狙え · ${boss.timer.toFixed(1)}秒`:boss.mode==='windup'?'赤い攻撃範囲から退避！':boss.mode==='intro'?'巨大モンスター出現':'次の攻撃に備えよう';
+  $('bossHud').dataset.mode=boss.mode;
+}
+function updateBoss(boss,dt) {
+  if(!boss.mode) {
+    boss.mode='intro';boss.timer=1.7;boss.phase=1;boss.round=0;boss.armor=2;boss.armorDamage=0;boss.weakLane=0;
+    boss.species??=stage;attack=null;announce(BOSS_NAMES[boss.species]);speak('大きい…！ 攻撃を避けた後、光るコアを狙おう！');tone(90,.5,'sawtooth');
+  }
+  boss.timer=Math.max(0,boss.timer-dt);
+  boss.phase=boss.hp/boss.max<.32?3:boss.hp/boss.max<.65?2:1;
+  boss.x=Math.sin(time*.5)*.08;
+  if(boss.mode==='dying') {
+    boss.deathProgress=1-boss.timer/1.6;
+    if(boss.timer===0) {clearStage();return;}
+  } else if(boss.mode==='windup') {
+    attack.timer=boss.timer;
+    if(boss.timer===0) {
+      boss.mode='strike';boss.timer=.55;attack.active=true;
+      const hit=attack.lanes.some(l=>Math.abs(x-l)<attack.width);
+      for(const lane of attack.lanes)burst(lane,formation().front,'#ff7b51',20);
+      shake=10;tone(75,.25,'sawtooth');
+      if(hit)damage(18+stage*6+(boss.phase-1)*3);
+      else {skillCharge=Math.min(100,skillCharge+10);floating('DODGE +10',x,0,'#9cffe7');}
+      if(state!=='play')return;
+    }
+  } else if(boss.mode==='strike'&&boss.timer===0) {
+    if(attack.kind==='sweep'&&!attack.followup) {
+      const safe=BOSS_LANES.find(l=>!attack.lanes.includes(l));
+      attack={kind:'sweep',lanes:[safe],width:.3,timer:.95,total:.95,followup:true};
+      boss.mode='windup';boss.timer=.95;announce('返しの薙ぎ払い！ もう一度回避！');updateBossHud(boss);return;
+    }
+    attack=null;boss.mode='exposed';boss.timer=3.4;boss.weakLane=BOSS_LANES[boss.round%3];
+    speak('コアが開いた！ 緑のレーンから一斉射撃！');announce('CORE EXPOSED · 弱点を狙え');
+  } else if(boss.mode==='exposed'&&boss.timer===0) {
+    boss.mode='cooldown';boss.timer=.75;boss.round++;
+  } else if((boss.mode==='intro'||boss.mode==='cooldown')&&boss.timer===0) {
+    attack=bossPattern(boss);boss.mode='windup';boss.timer=attack.total;
+    const names={slam:'クラッシュクロー',pincer:'ツイン・クラッシャー',breath:'灼熱ブレス',sweep:'テイルスイープ',nova:'ヴォイド・ノヴァ'};
+    boss.action=attack.kind;announce(names[attack.kind]);
+  }
+  updateBossHud(boss);
+}
+function hitBoss(boss,bullet) {
+  if(!boss.mode||boss.mode==='intro'||boss.mode==='dying')return;
+  const weak=boss.mode==='exposed'&&Math.abs(bullet.originX-boss.weakLane)<.28;
+  const amount=bullet.damage*(weak?2.6:boss.mode==='exposed'?.3:.12);
+  boss.hp=Math.max(0,boss.hp-amount);boss.hit=.08;
+  burst(boss.x+ (weak?boss.weakLane*.4:0),boss.z,weak?'#aaff8b':'#8bc1d4',weak?4:1);
+  if(weak&&boss.armor>0) {
+    boss.armorDamage+=amount;
+    if(boss.armorDamage>=boss.max*.18) {
+      boss.armor--;boss.armorDamage=0;boss.timer=Math.min(4,boss.timer+.4);score+=200;skillCharge=Math.min(100,skillCharge+25);
+      burst(boss.x,boss.z,'#9ca9c2',35);shake=6;announce(`装甲破壊！ 残り ${boss.armor}`);tone(170,.3,'sawtooth');
+    }
+  }
+  if(boss.hp===0) {
+    boss.mode='dying';boss.timer=1.6;boss.deathProgress=0;attack=null;score+=1000;kills++;
+    burst(boss.x,boss.z,'#c8ff84',80);announce('MONSTER DOWN');tone(130,.5,'sawtooth');
+  }
+  updateBossHud(boss);
+}
 function update(dt) {
   if (paused) return;
   time += dt; recruitPulse = Math.max(0, recruitPulse - dt);
@@ -193,7 +274,7 @@ function update(dt) {
   if (keys.has('arrowright') || keys.has('d')) target += dt * 1.7;
   target = Math.max(-.78, Math.min(.78, target)); x += (target - x) * Math.min(1, dt * 12);
   const boss = objects.find(o => o.type === 'boss');
-  const speed = boss.z <= 17 ? 0 : 5.5 + stage * .5;
+  const speed = boss.z <= 18 ? 0 : 5.5 + stage * .5;
   distance += speed * dt;
   for (const o of objects) {
     o.z -= speed * dt;
@@ -214,32 +295,31 @@ function update(dt) {
       if (Math.abs(x - o.x) < .4) { damage(Math.ceil(o.hp / 4)); if (state !== 'play') return; }
     }
   }
-  if (boss.z <= 17 && boss.hp > 0) {
-    $('bossHud').hidden = false; $('bossHealth').style.width = Math.max(0, boss.hp / boss.max * 100) + '%';
-    boss.x = Math.sin(time * .7) * .4; bossClock += dt;
-    if (!attack && bossClock > 2.2) { attack = { x: x < 0 ? -.5 : .5, timer: 1.25 }; bossClock = 0; announce('赤いエリアを避けろ！'); }
-    if (attack) { attack.timer -= dt; if (attack.timer <= 0) { burst(attack.x, 0, '#ff526f', 45); if (Math.abs(x - attack.x) < .48) damage(22 + stage * 8); attack = null; if (state !== 'play') return; } }
+  if (boss.z <= 18) {
+    updateBoss(boss, dt);
+    if(state !== 'play') return;
   }
   shot -= dt;
   if (shot <= 0) {
     shot = .23 / (fireRate*(overdrive>0?1.8:1));
-    const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < 32).sort((a, b) => a.z - b.z)[0];
+    const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < 32 && (o.type !== 'boss' || (o.mode && !['intro','dying'].includes(o.mode)))).sort((a, b) => a.z - b.z)[0];
     if (enemy) {
       const volleys = Math.min(7, Math.ceil(count / 15));
-      for (let i = 0; i < volleys; i++) bullets.push({ x: x + (i - (volleys - 1) / 2) * .055, z: 1, enemy, damage: (count * .13 + 2) * (1 + (weapon - 1) * .45) / volleys });
+      for (let i = 0; i < volleys; i++) bullets.push({ x: x + (i - (volleys - 1) / 2) * .055, originX:x, z: 1, enemy, damage: (count * .13 + 2) * (1 + (weapon - 1) * .45) / volleys });
       tone(180 + weapon * 60, .035, 'square', .012);
     }
   }
   for (const b of bullets) {
-    b.z += dt * 55; b.x += (b.enemy.x - b.x) * Math.min(1, dt * 7);
+    b.z += dt * 55; b.x += ((b.enemy.type==='boss' && b.enemy.mode==='exposed' ? b.enemy.weakLane*.4 : b.enemy.x) - b.x) * Math.min(1, dt * 7);
     if (b.z >= b.enemy.z) {
       b.dead = true;
       if (b.enemy.hp > 0 && !b.enemy.done) {
+        if(b.enemy.type==='boss') { hitBoss(b.enemy,b); continue; }
         b.enemy.hp -= b.damage; b.enemy.hit = .08; burst(b.enemy.x, b.enemy.z, '#ffdc8d', 2);
         if (b.enemy.hp <= 0) {
           kills++;skillCharge=Math.min(100,skillCharge+10); score += b.enemy.type === 'boss' ? 1000 : 150;
           burst(b.enemy.x, b.enemy.z, '#ff7f93', 40); tone(100, .2, 'sawtooth'); shake = 4;
-          if (b.enemy.type === 'boss') { clearStage(); return; }
+
         }
       }
     }
@@ -397,10 +477,35 @@ function scenery() {
     const p = project(0, zz + 1), q = project(0, zz + 3); line(p, q, '#cae8ff35', Math.max(1, 3 * p.s));
   }
   if (attack) {
-    const left = attack.x < 0 ? -1 : 0, right = left + 1;
-    poly([project(left, -2), project(right, -2), project(right, 18), project(left, 18)], `rgba(255,45,90,${.2 + Math.sin(time * 20) * .08})`);
-    const p = project(attack.x, 2); label('!', p.x, p.y, 50, '#ff8a9e');
+    for(const lane of attack.lanes) {
+      poly([project(lane-.30,-2),project(lane+.30,-2),project(lane+.30,18),project(lane-.30,18)],`rgba(255,45,90,${attack.active?.6:.22+Math.sin(time*20)*.08})`);
+      const p=project(lane,2);label('!',p.x,p.y,40,'#ffb09e');
+    }
   }
+  const boss=objects.find(o=>o.type==='boss');
+  if(boss?.mode==='exposed') {
+    const lane=boss.weakLane;
+    poly([project(lane-.28,-2),project(lane+.28,-2),project(lane+.28,18),project(lane-.28,18)],'#91ff7433');
+    const p=project(lane,3);label('CORE',p.x,p.y,20,'#ceff93');
+  }
+}
+function drawMonster2D(o) {
+  const p=project(o.x,o.z),s=p.s*2.4,kind=o.species??stage;
+  ctx.save();ctx.translate(p.x,p.y);ctx.scale(s,s);
+  ctx.globalAlpha=o.mode==='dying'?1-(o.deathProgress||0):1;
+  const shell=['#395a78','#8c414e','#514578'][kind],glow=['#6af9dd','#ffa34f','#d59aff'][kind];
+  ctx.fillStyle='#06132666';ctx.beginPath();ctx.ellipse(0,0,60,14,0,0,7);ctx.fill();
+  for(const side of [-1,1]) {
+    for(let i=0;i<3;i++){line({x:side*26,y:-28},{x:side*(50+i*5),y:-12+i*7},shell,12);line({x:side*(50+i*5),y:-12+i*7},{x:side*(58+i*5),y:3},'#24344f',7);}
+    ctx.fillStyle=shell;ctx.beginPath();ctx.ellipse(side*50,-48-Math.sin(time*3)*4,23,18,side*.4,0,7);ctx.fill();
+    poly([{x:side*47,y:-67},{x:side*55,y:-94},{x:side*63,y:-60}],glow);
+  }
+  ctx.fillStyle=shell;ctx.beginPath();ctx.ellipse(0,-47,40,32,0,0,7);ctx.fill();
+  for(let i=-2;i<=2;i++)poly([{x:i*14-7,y:-67},{x:i*14,y:-88-Math.abs(i)*2},{x:i*14+7,y:-67}],'#91a0b7');
+  ctx.fillStyle='#15253e';ctx.beginPath();ctx.ellipse(0,-39,25,15,0,0,7);ctx.fill();
+  for(const side of [-1,1]){ctx.fillStyle=glow;ctx.beginPath();ctx.ellipse(side*13,-57,9,4,-side*.2,0,7);ctx.fill();}
+  ctx.fillStyle=o.mode==='exposed'?'#c8ff7b':glow;ctx.beginPath();ctx.arc((o.weakLane||0)*20,-34,o.mode==='exposed'?12:6,0,7);ctx.fill();
+  ctx.restore();
 }
 function drawObject(o) {
   if (o.z < -.5 || o.z > 80 || o.done) return;
@@ -422,11 +527,11 @@ function drawObject(o) {
     box(o.x, o.z, .65, 1.4, 30, '#d45d67', '#ffb77a'); label('≋', p.x, p.y - 9 * p.s, 28 * p.s, '#402d40');
   } else if (o.type === 'pickup') {
     box(o.x, o.z, .28, .7, 28 + Math.sin(time * 3) * 6, '#da9e32', '#ffe599'); label('↑', p.x, p.y - 35 * p.s, 30 * p.s, '#ffdd77');
-  } else if (o.hp > 0) {
+  } else if (o.hp > 0 || o.mode==='dying') {
     const boss = o.type === 'boss', size = boss ? 3.8 : 1.3;
-    runner(o.x, o.z, size, boss ? '#d887ff' : '#ff7797', time * 8, false, o.hit > 0);
+    if(boss) drawMonster2D(o); else runner(o.x,o.z,size,'#ff7797',time*8,false,o.hit>0);
     if (!boss) { ctx.fillStyle = '#142239'; ctx.fillRect(p.x - 24 * p.s, p.y - 104 * p.s, 48 * p.s, 5); ctx.fillStyle = '#ff7896'; ctx.fillRect(p.x - 24 * p.s, p.y - 104 * p.s, 48 * p.s * Math.max(0, o.hp / o.max), 5); }
-    else { label('WARDEN 0' + (stage + 1), p.x, p.y - 290 * p.s, 20 * p.s, '#e5b6ff'); }
+    else { label(BOSS_NAMES[o.species??stage],p.x,p.y-215*p.s,16*p.s,'#e5b6ff'); }
   }
 }
 function draw3D() {

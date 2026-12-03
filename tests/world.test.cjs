@@ -17,3 +17,17 @@ test('captain has distinct hair and articulated animation; instance matrices sta
  const {WorldModel,createHuman}=await modulePromise;const m=createHuman({captain:true});assert.ok(m.userData.pony);m.userData.animate(1,true);assert.notEqual(m.userData.legs[0].rotation.x,0);
  const w=new WorldModel({withSigns:false});w.resize(390,844);w.update({...state(250),recruitPulse:.8,recruitFrom:230});for(const p of w.squad.parts)assert.ok([...p.batch.instanceMatrix.array].every(Number.isFinite));
 });
+test('three monsters have distinct anatomy, animated limbs and removable armor',async()=>{
+ const {createMonster}=await modulePromise;
+ for(let species=0;species<3;species++){
+  const m=createMonster(species);assert.equal(m.userData.species,species);assert.equal(m.userData.plates.length,2);assert.ok(m.userData.legs.length>=4);
+  m.userData.animate(1,{mode:'windup',armor:2});assert.equal(m.userData.core.visible,false);
+  m.userData.animate(2,{mode:'exposed',armor:1,weakLane:.62});assert.equal(m.userData.core.visible,true);assert.equal(m.userData.plates.filter(p=>p.visible).length,1);
+  m.userData.animate(3,{mode:'dying',armor:0,deathProgress:.8});assert.ok(m.scale.x<1);
+ }
+});
+test('3D monster stays visible during defeat and warning geometry matches danger lanes',async()=>{
+ const {WorldModel}=await modulePromise;const w=new WorldModel({withSigns:false});w.resize(390,844);const s=state();const boss={type:'boss',species:1,x:0,z:18,hp:0,mode:'dying',deathProgress:.5,armor:0};s.objects=[boss];s.attack={lanes:[-.62,.62],kind:'breath',active:true};w.update(s);
+ assert.equal(w.objectModels.get(boss).visible,true);assert.equal(w.warnings.filter(o=>o.visible).length,2);assert.equal(w.beams.filter(o=>o.visible).length,2);
+ s.attack=null;boss.mode='exposed';boss.hp=10;boss.weakLane=0;w.update(s);assert.equal(w.weakLane.visible,true);assert.equal(w.warnings.filter(o=>o.visible).length,0);
+});

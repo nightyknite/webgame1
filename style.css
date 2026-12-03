@@ -581,3 +581,25 @@ footer { display:none; }
   #skill { bottom:14px; width:120px; padding:10px; }
   #guide { display:none; }
 }
+
+#bossHud { width:min(90%,480px); }
+#bossName { display:block; font-size:17px; color:#fff; letter-spacing:1px; }
+#bossPhase { display:block; margin-top:5px; font-size:10px; }
+#bossHint { margin:8px 0 0; font-size:12px; line-height:1.4; color:#ffe3b7; letter-spacing:0; }
+#bossHud[data-mode="exposed"] { border:1px solid #b4ff83; box-shadow:0 0 20px #b4ff8330; }
+#bossHud[data-mode="exposed"] #bossHint { color:#baff88; }
+@media(max-width:760px) { #bossHud { top:180px; } #bossName { font-size:14px; } }
+@media(max-height:600px) { #bossHud { top:88px; width:300px; } #bossHint { font-size:10px; } #bossName { font-size:12px; } }
+/* Keep the monster's head and attack animation clear of the status panel. */
+#bossHud { top:22px; width:min(42%,460px); }
+@media(max-width:760px) {
+  #bossHud { top:164px; width:90%; padding:8px 12px; }
+  #bossPhase { font-size:9px; margin-top:3px; }
+  #bossHint { font-size:11px; margin-top:4px; }
+  #bossHud>div { margin-top:6px; height:6px; }
+}
+@media(max-height:600px) {
+  #bossHud { top:14px; width:270px; padding:6px 10px; }
+  #bossName { font-size:12px; } #bossHint { font-size:10px; }
+  body.boss-fight .distance, body.boss-fight .scoreboard { visibility:hidden; }
+}

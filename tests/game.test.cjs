@@ -5,8 +5,8 @@ const fs = require('node:fs');
 function boot(width = 1200, height = 800) {
   const elements = {}, handlers = {}, noop = () => {};
   const context = new Proxy({ createLinearGradient: () => ({ addColorStop: noop }), createRadialGradient: () => ({ addColorStop: noop }) }, { get: (t, p) => t[p] || noop });
-  const element = () => ({ textContent: '', style: { setProperty: noop }, hidden: true, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, setPointerCapture: noop, setAttribute: noop, getContext: () => context });
-  const sandbox = { Math, Set, innerWidth: width, innerHeight: height, devicePixelRatio: 1, window: {}, addEventListener: (name, fn) => handlers[name] = fn, requestAnimationFrame: noop, localStorage: { getItem: () => 0, setItem: noop }, document: { querySelectorAll: () => [], getElementById: id => elements[id] ??= element(), body: { classList: { add: noop } } } };
+  const element = () => ({ textContent: '', dataset:{}, style: { setProperty: noop }, hidden: true, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, setPointerCapture: noop, setAttribute: noop, getContext: () => context });
+  const sandbox = { Math, Set, innerWidth: width, innerHeight: height, devicePixelRatio: 1, window: {}, addEventListener: (name, fn) => handlers[name] = fn, requestAnimationFrame: noop, localStorage: { getItem: () => 0, setItem: noop }, document: { querySelectorAll: () => [], getElementById: id => elements[id] ??= element(), body: { classList: { add: noop, remove: noop } } } };
   vm.createContext(sandbox); vm.runInContext(fs.readFileSync('game.js', 'utf8'), sandbox);
   return { run: code => vm.runInContext(code, sandbox), elements, handlers };
 }
@@ -19,13 +19,15 @@ test('all three stages can be cleared with upgrades and a complete result', () =
       const gate=objects.find(o=>o.type==='gate'&&!o.done&&o.z>0&&o.z<8);
       const pickup=objects.find(o=>o.type==='pickup'&&!o.done&&o.z>0&&o.z<8);
       const barrier=objects.find(o=>o.type==='barrier'&&!o.done&&o.z>0&&o.z<4);
-      if(attack) target=-attack.x;
+      if(attack) target=BOSS_LANES.find(l=>!attack.lanes.includes(l));
+      else if(objects.find(o=>o.type==='boss')?.mode==='exposed') target=objects.find(o=>o.type==='boss').weakLane;
       else if(gate) target=gate.left.m?-.5:.5;
       else if(pickup) target=pickup.x;
       else if(barrier) target=-barrier.x;
       update(.02); if(tick%30===0) draw();
     }`);
     assert.equal(g.run('state'), stage === 2 ? 'end' : 'upgrade');
+    assert.ok(g.run("objects.find(o=>o.type==='boss').round")>=1,'Normal fire should require more than one attack cycle');
     if (stage < 2) g.run(`chooseUpgrade('${stage ? 'speed' : 'power'}')`);
   }
   assert.equal(g.elements.resultTitle.textContent, '完全制覇！');
@@ -43,8 +45,8 @@ test('barriers only hit their lane; shields absorb damage first', () => {
   g.run(`start();objects.push({type:'barrier',z:.61,x:-.5});x=target=.5;update(.02)`); assert.equal(g.run('count'),12);
 });
 test('boss telegraphs are avoidable and cause defeat on an occupied lane', () => {
-  const g=boot(); g.run(`start();objects=[{type:'boss',z:17,x:0,hp:99999,max:99999}];attack={x:.5,timer:.01};x=target=-.5;update(.02)`); assert.equal(g.run('count'),12);
-  g.run(`attack={x:-.5,timer:.01};update(.02)`); assert.equal(g.run('state'),'end');
+  const g=boot(); g.run(`start();objects=[{type:'boss',z:17,x:0,hp:99999,max:99999}];Object.assign(objects[0],{mode:'windup',timer:.01,phase:1,round:0,armor:2});attack={lanes:[.62],width:.3,timer:.01};x=target=-.62;update(.02)`); assert.equal(g.run('count'),12);
+  g.run(`objects[0].mode='windup';objects[0].timer=.01;attack={lanes:[-.62],width:.3,timer:.01};update(.02)`); assert.equal(g.run('state'),'end');
 });
 test('pause freezes simulation and restart resets upgrades', () => {
   const g=boot(); g.run('start();pause();update(1)'); assert.equal(g.run('distance'),0); g.run('pause();update(.02)'); assert.ok(g.run('distance')>0);
@@ -52,7 +54,7 @@ test('pause freezes simulation and restart resets upgrades', () => {
   g.run('start()'); assert.equal(g.run('shield'),0); assert.equal(g.run('weapon'),1); assert.equal(g.run('stage'),0);
 });
 test('desktop, mobile and landscape render paths run without exceptions', () => {
-  for(const [w,h] of [[1440,900],[390,844],[844,390]]) { const g=boot(w,h); g.run('draw();start();draw();count=250;shield=20;attack={x:.5,timer:1};draw()'); }
+  for(const [w,h] of [[1440,900],[390,844],[844,390]]) { const g=boot(w,h); g.run('draw();start();draw();count=250;shield=20;attack={lanes:[.62],width:.3,timer:1};draw()'); }
 });
 test('pointer drag moves the squad and clamps at road edges', () => {
   const g=boot(390,844); g.run('start()');
@@ -97,6 +99,34 @@ test('Mina skill requires full charge, accelerates fire and expires during play 
 });
 
 test('overdrive produces a shorter interval between shots',()=>{
- const g=boot();g.run(`start();objects=[{type:'boss',x:0,z:25,hp:99999,max:99999}];shot=0;update(.01)`);const normal=g.run('shot');
+ const g=boot();g.run(`start();objects=[{type:'boss',x:0,z:17,hp:99999,max:99999,mode:'cooldown',timer:5,phase:1,armor:2}];shot=0;update(.01)`);const normal=g.run('shot');
  g.run('skillCharge=100;activateSkill();shot=0;update(.01)');assert.ok(g.run('shot')<normal*.6);
+});
+test('boss cannot be damaged before engagement or during its entrance',()=>{
+ const g=boot();g.run('start();const b=objects.find(o=>o.type===\'boss\');hitBoss(b,{damage:99999,originX:0})');assert.equal(g.run('b.hp'),g.run('b.max'));
+ g.run('b.z=18;updateBoss(b,.01);hitBoss(b,{damage:99999,originX:0})');assert.equal(g.run('b.hp'),g.run('b.max'));
+});
+test('correct weak lane deals more damage and breaks two armor parts',()=>{
+ const g=boot();g.run(`start();const b=objects.find(o=>o.type==='boss');b.z=18;updateBoss(b,.01);b.mode='exposed';b.weakLane=.62;b.timer=3;hitBoss(b,{damage:20,originX:0})`);const wrong=g.run('b.max-b.hp');
+ g.run('b.hp=b.max;hitBoss(b,{damage:20,originX:.62})');assert.ok(g.run('b.max-b.hp')>wrong*8);
+ g.run('hitBoss(b,{damage:b.max*.08,originX:.62});hitBoss(b,{damage:b.max*.08,originX:.62})');assert.equal(g.run('b.armor'),0);assert.ok(g.run('score')>=400);
+});
+test('every monster attack preserves at least one safe lane at all phases',()=>{
+ const g=boot();g.run('start()');
+ for(let species=0;species<3;species++)for(let phase=1;phase<=3;phase++)for(let round=0;round<9;round++){
+  const safe=g.run(`bossPattern({species:${species},phase:${phase},round:${round}}).lanes.length`);assert.ok(safe<3&&safe>0);
+ }
+});
+test('sweep follow-up targets the previously safe lane and then opens the core',()=>{
+ const g=boot();g.run(`start();const b=objects.find(o=>o.type==='boss');b.z=18;updateBoss(b,.01);b.mode='strike';b.timer=0;b.action='sweep';attack={kind:'sweep',lanes:[-.62,0],width:.3,active:true};updateBoss(b,.02)`);
+ assert.equal(g.run('b.mode'),'windup');assert.equal(g.run('attack.lanes[0]'),.62);assert.equal(g.run('attack.followup'),true);
+ g.run(`x=target=-.62;updateBoss(b,1);updateBoss(b,.6)`);assert.equal(g.run('b.mode'),'exposed');assert.equal(g.run('attack'),null);
+});
+test('monster death runs a defeat animation before stage clear',()=>{
+ const g=boot();g.run(`start();const b=objects.find(o=>o.type==='boss');b.z=18;updateBoss(b,.01);b.mode='exposed';b.weakLane=0;hitBoss(b,{damage:99999,originX:0})`);
+ assert.equal(g.run('b.mode'),'dying');assert.equal(g.run('state'),'play');g.run('updateBoss(b,.8)');assert.equal(g.run('state'),'play');g.run('updateBoss(b,.9)');assert.equal(g.run('state'),'upgrade');
+});
+test('boss strike deals damage once and pause freezes the telegraph timer',()=>{
+ const g=boot();g.run(`start();count=100;const b=objects.find(o=>o.type==='boss');b.z=18;updateBoss(b,.01);b.mode='windup';b.timer=.01;attack={kind:'slam',lanes:[0],width:.3,timer:.01};pause();update(1)`);assert.equal(g.run('b.timer'),.01);
+ g.run('pause();update(.02)');const after=g.run('count');assert.ok(after<100);g.run('update(.02)');assert.equal(g.run('count'),after);
 });
