@@ -1,3 +1,49 @@
 <!doctype html>
-<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#111827"><title>CROWD RUSH — 増やして、撃って、突破しろ。</title><link rel="stylesheet" href="style.css">
-<body><main><canvas id="game" aria-label="棒人間のラン＆シューティングゲーム"></canvas><header><a class="brand" href="./">CROWD<span>RUSH</span><small>RUN. MULTIPLY. SURVIVE.</small></a><button id="pause" aria-label="一時停止">Ⅱ</button></header><div id="hud"><div><small>SQUAD</small><strong id="count">10</strong></div><div class="distance"><small id="stage">STAGE 01</small><div class="track"><i id="progress"></i></div></div><div><small>BEST</small><strong id="best">0</strong></div></div><div id="toast" aria-live="polite"></div><section id="menu"><div class="eyebrow">THE CROWD IS YOUR WEAPON</div><h1>増やして。<br>撃って。<br><span>突破しろ。</span></h1><p>ゲートを選んで仲間を増やせ。<br>大群を率いて、最後のボスを倒そう。</p><button id="start" class="primary">走り出す <span>PLAY</span></button><div class="instructions"><span>↔ ドラッグ / ← → / A D</span><span>射撃はオート</span></div></section><section id="result" hidden><div class="eyebrow" id="resultLabel">RUN COMPLETE</div><h2 id="resultTitle"></h2><p id="resultText"></p><button id="restart" class="primary">もう一度走る <span>RETRY</span></button></section><footer><span>01 — CHOOSE YOUR GATE</span><span>● AUTO FIRE</span></footer></main><script src="game.js"></script></body></html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10182e">
+  <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
+  <title>CROWD RUSH — Neon Offensive</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <canvas id="game" aria-label="ラン＆シューティング。ドラッグまたは左右キーで移動。射撃は自動です。"></canvas>
+  <header>
+    <a class="brand" href="./">CROWD<span>RUSH</span><small>NEON OFFENSIVE</small></a>
+    <div class="controls"><button id="sound" aria-pressed="true">音 ON</button><button id="pause" aria-label="一時停止または再開">Ⅱ</button></div>
+  </header>
+  <div id="hud">
+    <div class="squad"><small>SQUAD</small><strong id="count">12</strong><span>RUNNERS</span></div>
+    <div class="distance"><small id="stage">03 SECTORS · ONE MISSION</small><div class="track"><i id="progress"></i></div><div class="loadout"><span id="weapon">LV.1 RIFLE</span><span id="shield">AUTO FIRE</span></div></div>
+    <div class="scoreboard"><small>SCORE</small><strong id="score">0</strong><span>BEST <b id="best">0</b></span></div>
+  </div>
+  <div id="bossHud" hidden><span>WARDEN · BOSS HEALTH</span><div><i id="bossHealth"></i></div></div>
+  <div id="toast" aria-live="polite"></div>
+  <section id="menu">
+    <div class="eyebrow"><i></i> THE CITY IS YOUR BATTLEFIELD</div>
+    <h1>ひとりじゃ、<br>届かない場所へ。</h1>
+    <p>仲間を増やせ。火力を上げろ。<br>ネオンの街を駆け抜ける、群衆シューティング。</p>
+    <div class="features"><span><b>03</b> SECTORS</span><span><b>250</b> RUNNERS</span><span><b>∞</b> RETRIES</span></div>
+    <button id="start" class="primary">作戦を開始 <span>LET’S RUSH</span></button>
+    <div class="instructions">ドラッグ / ← → / A D で移動 · 射撃はオート</div>
+  </section>
+  <section id="result" class="panel" hidden>
+    <div class="eyebrow" id="resultLabel"></div><h2 id="resultTitle"></h2><p id="resultText"></p><button id="restart" class="primary">もう一度挑戦 <span>RETRY</span></button>
+  </section>
+  <section id="upgrade" class="panel" hidden>
+    <div class="eyebrow" id="clearStage"></div><h2>次の突破口を選べ。</h2><p>強化はこのランの最後まで有効。</p>
+    <div class="upgrade-grid">
+      <button data-upgrade="power"><span class="icon">✦</span><b>火力アップ</b><small>武器レベル +1</small><span>一発の威力を高める</span></button>
+      <button data-upgrade="speed"><span class="icon">ϟ</span><b>ラピッドファイア</b><small>連射倍率 +0.5</small><span>弾幕で敵を押し切る</span></button>
+      <button data-upgrade="squad"><span class="icon">◈</span><b>援軍とシールド</b><small>仲間 +35 / 防御 +25</small><span>人数と守りを固める</span></button>
+    </div>
+  </section>
+  <section id="pausePanel" class="panel" hidden><div class="eyebrow">TAKE A BREATHER</div><h2>一時停止中</h2><p>準備ができたら、続きを。</p><button id="resume" class="primary">作戦を再開 <span>RESUME</span></button></section>
+  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 02</span><span>MOVE SMART. GROW STRONG.</span></footer>
+</main>
+<script src="game.js"></script>
+</body>
+</html>
