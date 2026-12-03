@@ -5,7 +5,7 @@ const fs = require('node:fs');
 function boot(width = 1200, height = 800) {
   const elements = {}, handlers = {}, noop = () => {};
   const context = new Proxy({ createLinearGradient: () => ({ addColorStop: noop }), createRadialGradient: () => ({ addColorStop: noop }) }, { get: (t, p) => t[p] || noop });
-  const element = () => ({ textContent: '', style: {}, hidden: true, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, setPointerCapture: noop, setAttribute: noop, getContext: () => context });
+  const element = () => ({ textContent: '', style: { setProperty: noop }, hidden: true, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, setPointerCapture: noop, setAttribute: noop, getContext: () => context });
   const sandbox = { Math, Set, innerWidth: width, innerHeight: height, devicePixelRatio: 1, window: {}, addEventListener: (name, fn) => handlers[name] = fn, requestAnimationFrame: noop, localStorage: { getItem: () => 0, setItem: noop }, document: { querySelectorAll: () => [], getElementById: id => elements[id] ??= element(), body: { classList: { add: noop } } } };
   vm.createContext(sandbox); vm.runInContext(fs.readFileSync('game.js', 'utf8'), sandbox);
   return { run: code => vm.runInContext(code, sandbox), elements, handlers };
@@ -87,4 +87,16 @@ test('crowds above 100 continue growing visually up to the explicit 250 cap', ()
 test('one gate uses one chosen lane even if input moves after contact', () => {
   const g=boot();g.run(`start();x=target=-.5;const gate={left:{n:20},right:{n:3,m:true}};applyGate(gate);x=target=.5;applyGate(gate)`);
   assert.equal(g.run('count'),32);
+});
+test('Mina skill requires full charge, accelerates fire and expires during play only', () => {
+  const g=boot();g.run('start();activateSkill()');assert.equal(g.run('overdrive'),0);
+  g.run('skillCharge=100;activateSkill()');assert.equal(g.run('overdrive'),4);assert.equal(g.run('skillCharge'),0);
+  g.run('pause();update(1)');assert.equal(g.run('overdrive'),4);
+  g.run('pause();for(let i=0;i<210;i++)update(.02)');assert.equal(g.run('overdrive'),0);
+  g.run('start()');assert.equal(g.run('skillCharge'),50);
+});
+
+test('overdrive produces a shorter interval between shots',()=>{
+ const g=boot();g.run(`start();objects=[{type:'boss',x:0,z:25,hp:99999,max:99999}];shot=0;update(.01)`);const normal=g.run('shot');
+ g.run('skillCharge=100;activateSkill();shot=0;update(.01)');assert.ok(g.run('shot')<normal*.6);
 });

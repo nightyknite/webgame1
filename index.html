@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#10182e">
   <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
   <title>CROWD RUSH — Neon Offensive</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <main>
@@ -22,10 +22,11 @@
   </div>
   <div id="bossHud" hidden><span>WARDEN · BOSS HEALTH</span><div><i id="bossHealth"></i></div></div>
   <div id="toast" aria-live="polite"></div>
+  <img id="minaHero" src="assets/mina.webp" alt="ラベンダーの髪と白いジャケットの隊長ミナ">
   <section id="menu">
     <div class="eyebrow"><i></i> THE CITY IS YOUR BATTLEFIELD</div>
-    <h1>ひとりじゃ、<br>届かない場所へ。</h1>
-    <p>仲間を増やせ。火力を上げろ。<br>ネオンの街を駆け抜ける、群衆シューティング。</p>
+    <h1>その一歩が、<br><em>大軍になる。</em></h1>
+    <p>隊長ミナと、仲間を増やして駆け抜けよう。<br>光のゲート、強化する武器、待ち受けるボス。</p>
     <div class="features"><span><b>03</b> SECTORS</span><span><b>250</b> RUNNERS</span><span><b>∞</b> RETRIES</span></div>
     <button id="start" class="primary">作戦を開始 <span>LET’S RUSH</span></button>
     <div class="instructions">ドラッグ / ← → / A D で移動 · 射撃はオート</div>
@@ -42,9 +43,12 @@
     </div>
   </section>
   <section id="pausePanel" class="panel" hidden><div class="eyebrow">TAKE A BREATHER</div><h2>一時停止中</h2><p>準備ができたら、続きを。</p><button id="resume" class="primary">作戦を再開 <span>RESUME</span></button></section>
+  <aside id="navigator"><img src="assets/mina.webp" alt=""><div><small>CAPTAIN MINA</small><p id="minaLine" aria-live="polite">私についてきて！ 一緒に突破しよう。</p></div></aside>
+  <button id="skill" disabled><span>ミナの援護</span><strong id="skillValue">50%</strong><small>OVERDRIVE</small></button>
   <div id="guide">左右に移動してゲートを選択 · 射撃はオート</div>
-  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 03</span><span>MOVE SMART. GROW STRONG.</span></footer>
+  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 04</span><span>MOVE SMART. GROW STRONG.</span></footer>
 </main>
-<script src="game.js?v=3"></script>
+<script src="game.js?v=4"></script>
+<script type="module" src="renderer3d.js?v=4"></script>
 </body>
 </html>

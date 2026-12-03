@@ -536,3 +536,48 @@ body:not(.playing) main:after { z-index:1; pointer-events:none; }
 body:not(.playing) #guide { display:none; }
 .panel { z-index:5; }
 @media(max-width:760px) { #guide { bottom:44px; font-size:11px; } }
+/* VOL.04: sunlit 3D world and Mina's command interface. */
+#world3d { position:absolute; inset:0; width:100%; height:100%; z-index:0; pointer-events:none; }
+#game { z-index:1; }
+#minaHero { position:absolute; z-index:2; height:min(78vh,800px); right:6%; bottom:0; object-fit:contain; pointer-events:none; filter:drop-shadow(0 15px 45px #201c5260); }
+body.playing #minaHero { display:none; }
+h1 em { color:#c6f598; font-style:normal; }
+body:not(.playing) main:after { background:linear-gradient(90deg,#0d233aeb 0%,#183650b8 40%,#18365020 70%); }
+#menu { z-index:3; max-width:560px; transform:translateY(-30%); }
+#navigator { position:absolute; z-index:3; bottom:60px; left:28px; display:flex; align-items:center; width:310px; min-height:85px; border:1px solid #e9ddff60; border-radius:18px; background:#182b43e8; box-shadow:0 12px 30px #13253a30; padding:12px 16px 12px 75px; pointer-events:none; }
+#navigator>img { position:absolute; bottom:0; left:0; width:80px; height:105px; object-fit:cover; object-position:45% top; border-radius:0 0 0 18px; }
+#navigator small { color:#d7c5ff; font-size:10px; letter-spacing:1.7px; }
+#navigator p { margin:6px 0 0; font-size:13px; line-height:1.6; color:#eff7ff; }
+body:not(.playing) #navigator,body:not(.playing) #skill { display:none; }
+#skill { position:absolute; z-index:3; bottom:60px; right:30px; width:145px; padding:15px; display:flex; flex-direction:column; gap:5px; color:#fff; background:linear-gradient(0deg,#8577bf var(--charge,50%),#243850 var(--charge,50%)); border:1px solid #e0d4ff80; border-radius:17px; box-shadow:0 8px 28px #13253a55; }
+#skill span { font-size:13px; font-weight:700; } #skill strong { font-size:20px; } #skill small { font-size:9px; color:#eee8ff; letter-spacing:2px; }
+#skill:disabled { cursor:default; filter:saturate(.55); } #skill:not(:disabled) { box-shadow:0 0 24px #bba1ff88; }
+#guide { bottom:24px; background:#142b4399; }
+footer { display:none; }
+.has-3d #hud { filter:drop-shadow(0 2px 4px #162e3a40); }
+.has-3d .distance { background:#1d354cda; padding:14px 18px; border-radius:14px; width:290px; border:1px solid #ffffff28; }
+.has-3d .scoreboard { background:#1d354cda; padding:10px 18px; border-radius:14px; }
+.has-3d #bossHud { background:#24374bdb; padding:10px 18px; border-radius:14px; }
+@media(max-width:760px) {
+  #minaHero { height:55vh; right:-30px; bottom:22%; opacity:.95; }
+  #menu { bottom:35px; transform:none; max-width:350px; top:auto; }
+  body:not(.playing) main:after { background:linear-gradient(0deg,#10253afa 0%,#10253ae8 35%,#10253a20 70%);z-index:2; }
+  #menu p { font-size:13px; } .features { display:none; }
+  #navigator { left:12px; bottom:50px; width:calc(100% - 132px); min-height:72px; padding:9px 10px 9px 58px; border-radius:12px; }
+  #navigator>img { width:62px; height:82px; }
+  #navigator p { font-size:11px; margin-top:3px; }
+  #navigator small { font-size:8px; letter-spacing:1px; }
+  #skill { right:12px; bottom:50px; width:100px; padding:11px 8px; border-radius:12px; }
+  #skill strong { font-size:16px; } #skill span { font-size:11px; } #skill small { font-size:8px; }
+  #guide { bottom:14px; padding:7px 12px; font-size:10px; }
+  .has-3d .distance { padding:10px; width:auto; }
+  .has-3d .scoreboard { padding:10px; }
+}
+@media(max-height:600px) {
+  #minaHero { height:90vh; right:12%; bottom:0; }
+  #menu { top:42%; bottom:auto; transform:translateY(-25%); }
+  #navigator { bottom:14px; width:240px; min-height:58px; }
+  #navigator>img { height:72px; }
+  #skill { bottom:14px; width:120px; padding:10px; }
+  #guide { display:none; }
+}

@@ -10,9 +10,9 @@
 **[▶ 今すぐプレイ](https://nightyknite.github.io/webgame1/)** · [操作方法](#操作方法) · [開発とテスト](#開発とテスト)
 
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-f7df1e?style=flat-square&logo=javascript&logoColor=171b2e)
-![Canvas](https://img.shields.io/badge/Rendering-Canvas_2D-62d5f6?style=flat-square)
+![WebGL](https://img.shields.io/badge/Rendering-Three.js_WebGL-62d5f6?style=flat-square)
 ![Hosting](https://img.shields.io/badge/Hosting-GitHub_Pages-b5ff79?style=flat-square&logo=github)
-![Dependencies](https://img.shields.io/badge/Runtime_dependencies-0-b59cff?style=flat-square)
+![Build](https://img.shields.io/badge/Build-Not_required-b59cff?style=flat-square)
 
 </div>
 
@@ -24,19 +24,19 @@
 
 **人数が火力になる。移動が勝敗を分ける。**
 
-![人型隊員と港湾コースのCanvas描画](docs/gameplay.png)
+### VOL. 04 — ミナと駆ける、3Dの街
 
-*実ゲームの描画コードから出力したCanvasシーン。ブラウザ上のHUD・メニューは含みません。*
+<img src="assets/mina.webp" alt="隊長ミナ：ラベンダーの髪と白いジャケット" width="260" align="right">
 
-### VOL. 03 — Human squad update
+**隊長ミナ**が部隊を案内。ラベンダー色の髪と白いジャケットの成人女性キャラクターです。メニューとナビゲーターのイラスト、先頭を走る3Dモデルの両方で登場します。
 
-- 顔・髪・肌・ジャケット・防具・ブーツ・ライフルを持つ人型隊員へ刷新。
-- ゲート判定を描画と共通の隊列先頭位置に合わせ、接触時に人数・HUD・隊列を同時更新。
-- `+20`は12人から32人へ。新しく加わった隊員の足元をハイライト。
-- 100体で描画が止まる制限を撤廃し、最大250人を実人数どおり表示。上限時は`MAX`を表示。
-- 建物の窓明かり・クレーン・街灯・水面反射・路面・ゲートの質感を追加。
-- キャラクターの描画をキャッシュし、大人数時の負荷を抑制。
+- **本物の3D描画** — 遠近カメラ、立体の人型モデル、照明と影、道路と水面、街並み。
+- **ミナの援護スキル** — ゲートと敵の撃破でゲージをため、4秒間の高速射撃。`E`または援護ボタンで発動。
+- **人数と表示が一致** — ミナを含めて最大250人。`+20`で12人から32人へ、隊列も増加。
+- **負荷を抑える設計** — 隊員・建物をインスタンス描画。Three.jsは同梱しているので外部CDNは不要。
+- **2Dフォールバック** — WebGLを開始できない場合は従来のCanvas描画でプレイ可能。
 
+<br clear="all">
 
 | 遊びの要素 | 内容 |
 | :--- | :--- |
@@ -46,7 +46,7 @@
 | 障害物 | 赤いバリケードは横移動で回避。接触すると仲間を失う |
 | ボス戦 | WARDENが片側のレーンを予告攻撃。赤いエリアから退避しよう |
 | 強化選択 | ステージクリア後、火力・連射・援軍とシールドのいずれかを選択 |
-| 演出 | 立体風の遠近描画、走行アニメーション、着弾粒子、効果音、画面振動 |
+| 演出 | 3Dの遠近・照明・影、走行アニメーション、着弾粒子、効果音 |
 | 記録 | ベストスコアをブラウザに保存。アカウント登録不要 |
 
 ## 3つのセクター
@@ -67,6 +67,7 @@
 | 射撃 | 自動 | 自動 |
 | 一時停止 / 再開 | `Space` または右上のボタン | 右上のボタン |
 | 音の切り替え | 「音 ON / OFF」ボタン | 「音 ON / OFF」ボタン |
+| ミナの援護 | `E` または援護ボタン（ゲージ100%時） | 援護ボタン（ゲージ100%時） |
 | 強化の選択 | クリア後のカードをクリック | クリア後のカードをタップ |
 
 効果音はプレイ開始後に有効になります。別のウィンドウへ移るとゲームは自動で一時停止します。
@@ -80,7 +81,7 @@
 
 ## 開発とテスト
 
-ビルド・パッケージインストール・APIキーは不要です。HTML / CSS / JavaScriptとブラウザ標準APIだけで動作します。
+ビルド・パッケージインストール・APIキーは不要です。HTML / CSS / JavaScriptと同梱したThree.jsで動作します。3D表示にはWebGL2対応ブラウザが必要です。
 
 ```sh
 git clone https://github.com/nightyknite/webgame1.git
@@ -93,11 +94,11 @@ python3 -m http.server 8000
 テストにはNode.js 22以降を使用します。
 
 ```sh
-node --check game.js
-node --test tests/game.test.cjs
+npm run check
+npm test
 ```
 
-自動テストは3ステージの通しプレイ、ゲート、人数上限、全滅、シールド、ボスの予告攻撃、ポーズ、再挑戦、各画面サイズでの描画処理を検証します。CanvasとDOMを代替オブジェクトに置き換えたロジックテストのため、実ブラウザの見た目や音・タッチ操作は別途確認が必要です。
+自動テストは3ステージの通しプレイ、ゲート、人数上限、全滅、シールド、ボスの予告攻撃、ポーズ、再挑戦、各画面サイズでの描画処理、ミナの援護、3D人数とカメラ・モデルの配置を検証します。CanvasとDOMを代替オブジェクトに置き換えたロジックテストのため、実ブラウザの見た目や音・タッチ操作は別途確認が必要です。
 
 [テスト・レビューの記録](docs/REVIEW.md)
 
@@ -107,8 +108,11 @@ node --test tests/game.test.cjs
 webgame1/
 ├── index.html            # メニュー・HUD・強化選択・リザルト
 ├── style.css             # レスポンシブUI
-├── game.js               # ゲーム進行・描画・入力・効果音
-├── tests/game.test.cjs    # Node.js標準テスト
+├── game.js               # ゲーム進行・2Dフォールバック・入力・効果音
+├── renderer3d.js         # Three.jsのモデル・照明・カメラ・描画
+├── vendor/               # Three.js本体とMITライセンス
+├── assets/               # ミナのイラスト（原本PNGと配信用WebP）
+├── tests/                # ゲームロジックと3DシーンのNode.js標準テスト
 └── docs/
     ├── gameplay.png      # 描画コードから出力したゲームシーン
     ├── banner.svg        # リポジトリ用オリジナルバナー
@@ -117,12 +121,18 @@ webgame1/
 
 ### 設計メモ
 
-- Canvas 2Dの遠近投影で、奥行きのあるコースを描画します。
+- Three.js 0.180.0によるWebGL2描画。光・影・人型の関節アニメーションを実装。WebGL初期化に失敗するとCanvas 2Dにフォールバックします。
 - `requestAnimationFrame`で更新し、フレーム間隔に応じて進行量を計算します。
-- 最大人数は250人。250人まで実人数どおりに描画し、人数全体を火力へ反映します。キャラクターは8フレームの走行アニメーションをキャッシュし、キャッシュ上限は256枚です。
-- 効果音はWeb Audio APIで合成。画像・音声ファイルのダウンロードを待たずに遊べます。
+- 最大人数は250人。250人まで実人数どおりに描画し、人数全体を火力へ反映します。3Dでは部品ごとにインスタンス描画。2Dでは8フレームの走行アニメーションをキャッシュします。
+- 効果音はWeb Audio APIで合成。音声ファイルは不要です。ミナのイラストはWebPで配信します。
 - ベストスコアは`localStorage`へ保存。保存できない環境でもプレイは継続できます。
 - ゲーム本体には外部CDN、解析スクリプト、バックエンド通信を使用していません。
+
+## 素材・ライブラリ
+
+- Three.js 0.180.0: MITライセンス。詳細は[同梱ライセンス](vendor/THREE-LICENSE.txt)。
+- ミナのイラスト: 内蔵画像生成ツールで作成。[制作記録とプロンプト](docs/ART.md)。
+- 人型3Dモデル・道路・建物: このプロジェクトのコードで生成。
 
 ## GitHub Pagesへの公開
 
