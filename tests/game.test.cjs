@@ -7,7 +7,7 @@ function boot(width = 1200, height = 800) {
   const context = new Proxy({ createLinearGradient: () => ({ addColorStop: noop }), createRadialGradient: () => ({ addColorStop: noop }) }, { get: (t, p) => t[p] || noop });
   const element = () => ({ textContent: '', dataset:{}, style: { setProperty: noop }, hidden: true, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, setPointerCapture: noop, setAttribute: noop, getContext: () => context });
   const sandbox = { Math, Set, innerWidth: width, innerHeight: height, devicePixelRatio: 1, window: {}, addEventListener: (name, fn) => handlers[name] = fn, requestAnimationFrame: noop, localStorage: { getItem: () => 0, setItem: noop }, document: { querySelectorAll: () => [], getElementById: id => elements[id] ??= element(), body: { classList: { add: noop, remove: noop } } } };
-  vm.createContext(sandbox); vm.runInContext(fs.readFileSync('game.js', 'utf8'), sandbox);
+  vm.createContext(sandbox); vm.runInContext(fs.readFileSync("missions.js","utf8"), sandbox); vm.runInContext(fs.readFileSync('game.js', 'utf8'), sandbox);
   return { run: code => vm.runInContext(code, sandbox), elements, handlers };
 }
 test('all three stages can be cleared with upgrades and a complete result', () => {
@@ -19,6 +19,7 @@ test('all three stages can be cleared with upgrades and a complete result', () =
       const gate=objects.find(o=>o.type==='gate'&&!o.done&&o.z>0&&o.z<8);
       const pickup=objects.find(o=>o.type==='pickup'&&!o.done&&o.z>0&&o.z<8);
       const barrier=objects.find(o=>o.type==='barrier'&&!o.done&&o.z>0&&o.z<4);
+      if(mission?.warning)mission.tx=mission.warning.x>0?-.45:.45;
       if(attack) target=BOSS_LANES.find(l=>!attack.lanes.includes(l));
       else if(objects.find(o=>o.type==='boss')?.mode==='exposed') target=objects.find(o=>o.type==='boss').weakLane;
       else if(gate) target=gate.left.m?-.5:.5;
@@ -179,4 +180,23 @@ test('story epilogue keeps the score, displays survivors and ends automatically'
  g.run('update(6)');assert.equal(g.elements.result.hidden,false);
  assert.equal(g.run('best'),best);
  g.run("start();finish(false)");assert.equal(g.elements.ending.hidden,true);
+});
+test('story missions pause the road, allow upgrades and return once',()=>{
+ const g=boot();g.run('start();distance=57;update(.02);pause();update(5)');
+ assert.equal(g.run('mission.time'),-2.4);
+ g.run('pause();mission.time=20;mission.points=20;update(.02);selectPerk(1)');
+ assert.equal(g.run('mission.armor'),24);
+ assert.equal(g.run('distance'),57);
+ g.run('mission.time=59.99;update(.02);update(.02)');
+ assert.equal(g.run('mission'),null);assert.ok(g.run('distance')>57);
+ g.run("mode='single';start();distance=57;update(.02)");
+ assert.equal(g.run('mission'),null);
+});
+test('rescue, collision, and locking onto eight cores affect the run',()=>{
+ const g=boot();g.run('start();stage=1;enterMission();mission.time=1;mission.next=9;mission.units=[{x:0,y:.67,good:true}];update(.02)');
+ assert.equal(g.run('count'),16);
+ g.run('mission.units=[{x:0,y:.67,good:false}];update(.02)');
+ assert.equal(g.run('count'),11);
+ g.run('stage=2;enterMission();mission.time=0;for(let i=0;i<500&&mission;i++){update(.02);const u=mission?.units[0];if(u){mission.tx=u.x;mission.ty=u.y;}}');
+ assert.equal(g.run('mission'),null);assert.equal(g.run('shield'),24);
 });

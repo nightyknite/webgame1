@@ -65,7 +65,7 @@ function burst(px, z, color, amount = 18) {
 function announce(text) { $('toast').textContent = text; toastTime = 1.6; }
 function speak(text) { $('minaLine').textContent = text; }
 function activateSkill() {
-  if(state !== 'play' || paused || skillCharge < 100 || overdrive > 0) return;
+  if(mission || state !== 'play' || paused || skillCharge < 100 || overdrive > 0) return;
   skillCharge = 0; overdrive = 4; tone(1000,.3,'triangle');
   speak('今がチャンス！ 全員、一斉射撃！'); announce('MINA · OVERDRIVE'); updateHud();
 }
@@ -176,7 +176,134 @@ function applyGate(o) {
   updateHud();
   if (!count) finish(false);
 }
+let mission=null, missionPlayed=false;
+function arenaSize(){return Math.min(W*.94,H*.72);}
+function closeMission(){
+  mission=null;dragging=null;keys.clear();target=x;
+  $('mission').hidden=true;$('perks').hidden=true;
+  document.body.classList.remove('in-mission');
+}
+function enterMission(){
+  missionPlayed=true;
+  mission=new window.RushMission(stage,count);
+  dragging=null;keys.clear();lean=0;
+  $('toast').textContent='';$('cut').hidden=true;
+  document.body.classList.add('in-mission');
+  $('mission').hidden=false;
+  $('missionTitle').textContent=mission.title;
+  $('missionHint').textContent=mission.hint;
+  tone(620,.4);
+  missionHud();
+}
+function missionHud(){
+  $('missionStats').textContent=mission.status()+'　'+count+'人';
+  $('perks').hidden=!mission.choice||paused;
+  if(mission.choice)$('perkTitle').textContent='強化を選択　'+Math.ceil(mission.choice)+'秒後に連射強化';
+}
+function selectPerk(i){
+  if(!paused&&mission?.choice){mission.choose(i);missionHud();tone(890,.18);}
+}
+document.querySelectorAll('[data-perk]').forEach(el=>el.onclick=()=>selectPerk(+el.dataset.perk));
+function updateMission(dt){
+  const held=(arrow,key)=>Number(keys.has(arrow)||keys.has(key));
+  const e=mission.update(dt,held('arrowright','d')-held('arrowleft','a'),held('arrowdown','s')-held('arrowup','w'));
+  score+=e.score;kills+=e.kills;
+  if(e.rescue)recruit(count+e.rescue);
+  mission.squad=count;
+  if(e.score)tone(stage===2?990:660,.08,'sine',.018);
+  if(e.loss){
+    damage(e.loss);
+    if(state!=='play'){closeMission();return;}
+  }
+  missionHud();
+  if(e.done){
+    const success=stage!==2||mission.points>=mission.goal;
+    const bonus=[Math.floor(mission.points/4),mission.points*2,mission.points*3][stage];
+    shield+=bonus;
+    if(success){score+=500;skillCharge=100;}
+    closeMission();updateHud();
+    announce((success?'任務達成':'時間切れ')+' · 盾 +'+bonus);
+    speak(success?'合流成功！ このまま突破しよう。':'残りのコアは任せて。先へ進もう！');
+  }
+}
+function drawMission(){
+  const m=mission,size=arenaSize(),r=size/2,cy=H*.53;
+  ctx.clearRect(0,0,W,H);
+  ctx.save();
+  const webgl=window.crowd3D?.mission;
+  if(webgl)webgl(m,size,W,H);
+  else {ctx.fillStyle='#0a122c';ctx.fillRect(0,0,W,H);}
+  ctx.translate(W/2,cy);
+  ctx.scale(r,r);
+  const circle=(x,y,radius,color,width=.009,end=Math.PI*2)=>{
+    ctx.beginPath();ctx.arc(x,y,radius,-Math.PI/2,end-Math.PI/2);
+    if(width){ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();}
+    else{ctx.fillStyle=color;ctx.fill();}
+  };
+  const accent=['#64ffe4','#69ddff','#ffdc7a'][m.kind];
+  if(!webgl){
+    ctx.fillStyle='#192b48';ctx.fillRect(-1,-1,2,2);
+    for(let i=-4;i<=4;i++){
+      line({x:i/5,y:-1},{x:i/5,y:1},'#486691',.005);
+      line({x:-1,y:i/5},{x:1,y:i/5},'#486691',.005);
+    }
+    if(m.kind===1)for(const x of [-.31,.31])for(let i=-5;i<5;i++)ctx.fillRect(x,i*.2+m.road%.2,.016,.12);
+    if(m.kind===2){ctx.fillStyle='#96a6de';ctx.fillRect(-.18,.72,.36,.26);}
+    else circle(m.x,m.y,.078,accent,0);
+  }
+  ctx.strokeStyle=accent+'77';ctx.lineWidth=.008;ctx.strokeRect(-1,-1,2,2);
+  for(const u of m.units){
+    const color=u.good?'#51ffdc':'#ff5679';
+    if(!webgl)circle(u.x,u.y,m.kind===1?.105:.055,color,0);
+    if(m.kind===2){
+      circle(u.x,u.y,.24,'#ffda8044');
+      circle(u.x,u.y,.18,'#ff5978',.016,Math.PI*2*u.ttl/3.6);
+    }else if(m.kind===1&&u.good){
+      line({x:u.x-.045,y:u.y},{x:u.x+.045,y:u.y},'#fff',.022);
+      line({x:u.x,y:u.y-.045},{x:u.x,y:u.y+.045},'#fff',.022);
+    }else if(m.kind===0)circle(u.x,u.y,.063,color,.006);
+  }
+  if(m.warning){
+    const w=m.warning;
+    circle(w.x,w.y,.36,'#ff335644',0);
+    circle(w.x,w.y,.36,'#ff5175',.014);
+    circle(w.x,w.y,.36*w.ttl/1.9,'#fff6eb',.009);
+  }
+  if(m.kind===1){
+    ctx.fillStyle='#0a1424';ctx.fillRect(-.66,1.035,1.32,.038);
+    ctx.fillStyle='#ff5679';ctx.fillRect(-.66,1.035,1.32*(m.pursuit||0),.038);
+    if(m.boost){
+      for(const d of [-1,1])line({x:m.x+d*.075,y:m.y+.13},{x:m.x+d*.075,y:m.y+.33},'#61fffc',.036);
+    }
+  }
+  if(m.kind===2){
+    for(const side of [-1,1])line({x:side*.16,y:.72},{x:m.x,y:m.y},m.charge?'#fff5a3':'#ffe89b55',m.charge?.016:.005);
+    circle(m.x,m.y,.105,accent);
+    circle(m.x,m.y,.13,'#7affdc',.021,m.charge*Math.PI*2);
+    circle(m.x,m.y,.014,'white',0);
+  }else if(m.kind===0){
+    circle(m.x,m.y,.112,accent);
+    if(m.pulse)circle(m.x,m.y,.36+.10*m.pulse,'#7afaff44');
+  }
+  for(const f of m.fx){
+    ctx.globalAlpha=f.life/.32;
+    if(f.beam&&m.kind===0)line({x:f.ox,y:f.oy},f,f.color,.015);
+    circle(f.x,f.y,.04+(.32-f.life)*.56,f.color,.022);
+  }
+  ctx.restore();
+  if(H>W*1.5&&m.time>=0){
+    const title=['S U R V I V E','C H A S E','T I T A N'][m.kind];
+    label(title,W/2,cy-r-46,21,accent);
+    label(['包囲攻撃を回避 · 20 XP ごとに強化（最大3回）','赤ゲージ満タンで追手が接触','制限時間内にコアを8個破壊'][m.kind],W/2,cy+r+50,12,'#e0f5ff');
+  }
+  if(m.time<0){
+    ctx.fillStyle='#071430a8';ctx.fillRect(0,0,W,H);
+    label(['SURVIVE','CHASE','TITAN'][m.kind],W/2,H*.49,Math.min(W*.13,80),accent);
+    label(m.hint,W/2,H*.57,Math.min(18,W/26),'white');
+  }
+}
 function makeLevel() {
+  closeMission();missionPlayed=false;
   lean=0;dragging=null;keys.clear();target=x;
   hits=combo=chainTime=0;
   objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
@@ -321,7 +448,7 @@ function damage(amount) {
 function pause() {
   if (state !== 'play') return;
   dragging=null;keys.clear();target=x;
-  paused = !paused; $('pause').textContent = paused ? '▶' : 'Ⅱ'; $('pausePanel').hidden = !paused; updateHud();
+  paused = !paused; if(mission)missionHud(); $('pause').textContent = paused ? '▶' : 'Ⅱ'; $('pausePanel').hidden = !paused; updateHud();
 }
 $('start').onclick = ()=>{mode='story';entry=0;start();}; $('restart').onclick = start; $('pause').onclick = pause; $('resume').onclick = pause;
 $('sound').onclick = () => { enableSound(); muted = !muted; $('sound').textContent = muted ? '音 OFF' : '音 ON'; $('sound').setAttribute('aria-pressed', String(!muted)); };
@@ -330,6 +457,8 @@ addEventListener('keydown', e => {
   if(endingTime!==null&&['Escape',' ','Enter'].includes(e.key)){
     e.preventDefault();if(!e.repeat)showResult();return;
   }
+  if(mission&&['1','2','3'].includes(e.key)&&!e.repeat)selectPerk(Number(e.key)-1);
+  if(mission&&['arrowup','arrowdown','w','s'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase());}
   if(e.key.toLowerCase()==='e'&&!e.repeat) activateSkill();
   if (['ArrowLeft', 'ArrowRight', ' ', 'a', 'd', 'A', 'D'].includes(e.key)) { e.preventDefault(); keys.add(e.key.toLowerCase()); if (e.key === ' ' && !e.repeat) pause(); }
 });
@@ -345,11 +474,24 @@ canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   const touch=e.pointerType==='touch';
   dragging={id:e.pointerId,px:e.clientX,origin:x,touch,moved:false};
+  if(mission){
+    dragging.py=e.clientY;
+    if(stage===2){
+      mission.tx=mission.ty=0;
+      mission.move((e.clientX-W/2)*2/arenaSize(),(e.clientY-H*.53)*2/arenaSize());
+    }
+    return;
+  }
   target=touch?x:clampLane(aimAt(e.clientX));
 });
 canvas.addEventListener('pointermove', e => {
   if(!dragging||(e.pointerId!=null&&e.pointerId!==dragging.id))return;
   const dx=e.clientX-dragging.px;
+  if(mission){
+    const sensitivity=(stage===2?2:2.7)/arenaSize();
+    mission.move(dx*sensitivity,(e.clientY-dragging.py)*sensitivity);
+    dragging.px=e.clientX;dragging.py=e.clientY;return;
+  }
   if(dragging.touch&&!dragging.moved&&Math.abs(dx)<4)return;
   dragging.moved=true;
   target=clampLane(dragging.touch?dragging.origin+dx/Math.min(W*.32,250):aimAt(e.clientX));
@@ -359,7 +501,7 @@ canvas.addEventListener('pointermove', e => {
 });
 function release(e){
   if(!dragging||(e?.pointerId!=null&&dragging.id!==e.pointerId))return;
-  if(e?.type==='pointerup'&&dragging.touch&&!dragging.moved)target=clampLane(aimAt(e.clientX));
+  if(!mission&&e?.type==='pointerup'&&dragging.touch&&!dragging.moved)target=clampLane(aimAt(e.clientX));
   dragging=null;
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,release);
@@ -458,6 +600,8 @@ function update(dt) {
   particles = particles.filter(p => p.life > 0); floats.forEach(p => p.life -= dt); floats = floats.filter(p => p.life > 0);
   if (toastTime > 0) { toastTime -= dt; if (toastTime <= 0) $('toast').textContent = ''; }
   if (state !== 'play') return;
+  if(mission){updateMission(dt);return;}
+  if(mode==='story'&&!missionPlayed&&distance>=57){enterMission();return;}
   overdrive=Math.max(0,overdrive-dt);
   const axis=Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));
   const previous=x;
@@ -765,6 +909,7 @@ function atmosphere(){
   ctx.restore();
 }
 function draw() {
+  if(mission){drawMission();return;}
   if(window.crowd3D){draw3D();atmosphere();return;}
   ctx.save(); if (shake) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
   scenery();

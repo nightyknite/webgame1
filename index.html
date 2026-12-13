@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#10182e">
   <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
   <title>CROWD RUSH — Neon Offensive</title>
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <main>
@@ -26,10 +26,19 @@
   <section id="menu">
     <div class="eyebrow"><i></i> THE CITY IS YOUR BATTLEFIELD</div>
     <h1>その一歩が、<br><em>大軍になる。</em></h1>
-    <p>隊長ミナと、仲間を増やして駆け抜けよう。<br>光のゲート、強化する武器、待ち受けるボス。</p>
+    <p>隊長ミナと、仲間を増やして駆け抜けよう。<br>包囲戦、カーチェイス、巨大メカ戦に挑め。</p>
     <div class="features"><span><b>06</b> SECTORS</span><span><b>250</b> RUNNERS</span><span><b>∞</b> RETRIES</span></div>
     <button id="start" class="primary">作戦を開始 <span>LET’S RUSH</span></button>
     <button id="ops">作戦マップ · 特別任務 · コレクション　↗</button><div class="instructions">ドラッグ / ← → / A D で移動 · 射撃はオート</div>
+  </section>
+  <section id="mission" hidden>
+    <div><strong id="missionTitle"></strong><span id="missionStats"></span></div>
+    <p id="missionHint"></p>
+    <aside id="perks" hidden><b id="perkTitle"></b>
+      <button data-perk="0">1　連射強化</button>
+      <button data-perk="1">2　盾 +24</button>
+      <button data-perk="2">3　近距離衝撃波</button>
+    </aside>
   </section>
   <section id="ending" hidden aria-label="エンディング">
     <div aria-live="polite"><small id="epilogue"></small><h2 id="lastLine"></h2></div>
@@ -50,7 +59,7 @@
   <aside id="navigator"><img src="assets/mina.webp" alt=""><div><small>CAPTAIN MINA</small><p id="minaLine" aria-live="polite">私についてきて！ 一緒に突破しよう。</p></div></aside>
   <button id="skill" disabled><span>ミナの援護</span><strong id="skillValue">50%</strong><small>OVERDRIVE</small></button>
   <div id="guide">左右に移動してゲートを選択 · 射撃はオート</div>
-  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 10</span><span>MOVE SMART. GROW STRONG.</span></footer>
+  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 13</span><span>MOVE SMART. GROW STRONG.</span></footer>
 <dialog id="base">
 <button id="closeBase" aria-label="閉じる">×</button>
 <div class="eyebrow">MISSION CONTROL</div><h2>作戦マップ</h2>
@@ -63,7 +72,8 @@
 </dialog>
 <div id="cut" hidden><img src="assets/mina.webp" alt="">MINA / OVERDRIVE</div>
 </main>
-<script src="game.js?v=12"></script>
-<script type="module" src="renderer3d.js?v=12"></script>
+<script src="missions.js?v=13"></script>
+<script src="game.js?v=13"></script>
+<script type="module" src="renderer3d.js?v=13"></script>
 </body>
 </html>

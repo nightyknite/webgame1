@@ -628,3 +628,12 @@ body.ending :is(header,#hud,#skill,#guide,#navigator,#toast,footer){display:none
 #skip {position:absolute;right:4%;bottom:3%;background:#0c1736b3;color:white;border:1px solid #ffffff55;border-radius:25px;padding:12px 18px}
 @keyframes arrival {0%,100%{opacity:.12;transform:translateY(6px)}18%,85%{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#lastLine{animation:none}}
+body.in-mission :is(#hud,#navigator,#guide,#skill,#toast,footer){display:none}
+#mission{position:absolute;inset:0;z-index:3;pointer-events:none;text-align:center;background:linear-gradient(#071029b3,transparent 20%,transparent 85%,#061027bf)}
+#mission>div{position:absolute;top:3%;left:50%;transform:translateX(-50%);white-space:nowrap;display:grid;gap:5px;text-shadow:0 2px 5px #061025}
+#missionStats{font:700 14px monospace;color:#a4ffee}
+#missionHint{position:absolute;bottom:3%;width:100%;font-size:clamp(12px,2vw,16px);font-weight:700}
+#perks{pointer-events:auto;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(90%,420px);padding:22px;background:#101b36f5;border:1px solid #79f7ee88;border-radius:20px}
+#perks button{display:block;width:100%;padding:14px;margin-top:10px;border-radius:10px;color:#bafff4;background:#244064}
+#perks button:hover{background:#386591}
+@media(max-width:760px),(max-height:550px){body.in-mission .brand{visibility:hidden}#mission>div{left:14px;top:12px;text-align:left;transform:none;font-size:13px}#missionStats{font-size:11px}#missionHint{bottom:0}}
