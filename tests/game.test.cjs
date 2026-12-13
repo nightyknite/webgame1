@@ -171,3 +171,12 @@ test('keyboard responds immediately and does not drift after release',()=>{
  const pos=g.run('x');assert.ok(pos>.05);
  g.run('keys.clear();update(.02)');assert.equal(g.run('x'),pos);
 });
+test('story epilogue keeps the score, displays survivors and ends automatically',()=>{
+ const g=boot();g.run("start();stage=sector=2;count=42;clearStage()");
+ assert.equal(g.elements.result.hidden,true);
+ const best=g.run('best');
+ g.run('update(3.5)');assert.match(g.elements.lastLine.textContent,/42人/);
+ g.run('update(6)');assert.equal(g.elements.result.hidden,false);
+ assert.equal(g.run('best'),best);
+ g.run("start();finish(false)");assert.equal(g.elements.ending.hidden,true);
+});

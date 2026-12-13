@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#10182e">
   <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
   <title>CROWD RUSH — Neon Offensive</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <main>
@@ -30,6 +30,10 @@
     <div class="features"><span><b>06</b> SECTORS</span><span><b>250</b> RUNNERS</span><span><b>∞</b> RETRIES</span></div>
     <button id="start" class="primary">作戦を開始 <span>LET’S RUSH</span></button>
     <button id="ops">作戦マップ · 特別任務 · コレクション　↗</button><div class="instructions">ドラッグ / ← → / A D で移動 · 射撃はオート</div>
+  </section>
+  <section id="ending" hidden aria-label="エンディング">
+    <div aria-live="polite"><small id="epilogue"></small><h2 id="lastLine"></h2></div>
+    <button id="skip">スキップ　≫</button>
   </section>
   <section id="result" class="panel" hidden>
     <div class="eyebrow" id="resultLabel"></div><h2 id="resultTitle"></h2><p id="resultText"></p><button id="restart" class="primary">もう一度挑戦 <span>RETRY</span></button><a class="home" href="./">作戦メニューへ</a>
@@ -59,7 +63,7 @@
 </dialog>
 <div id="cut" hidden><img src="assets/mina.webp" alt="">MINA / OVERDRIVE</div>
 </main>
-<script src="game.js?v=11"></script>
-<script type="module" src="renderer3d.js?v=11"></script>
+<script src="game.js?v=12"></script>
+<script type="module" src="renderer3d.js?v=12"></script>
 </body>
 </html>

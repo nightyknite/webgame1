@@ -620,3 +620,11 @@ footer { display:none; }
 @media(max-height:620px){#menu .instructions,#menu .features,#menu p{display:none}#menu{top:auto;bottom:12px;transform:none}#ops{margin:6px 0}}
 @media(max-width:460px){.routes{grid-template-columns:repeat(2,1fr)}}
 .upgrade-grid button:disabled {opacity:.45;cursor:default}
+body.ending :is(header,#hud,#skill,#guide,#navigator,#toast,footer){display:none}
+#ending {position:absolute;inset:0;z-index:6;text-align:center;background:linear-gradient(#080d26fa,#0b1537a8 22%,transparent 45%,transparent 78%,#090e26e6);border-block:4vh solid #070b1c}
+#ending>div {margin:7vh auto 0;width:94%;text-shadow:0 2px 12px #090e26}
+#epilogue {font:700 12px Arial;letter-spacing:.24em;color:#94fff2}
+#lastLine {font-size:clamp(18px,3vw,38px);line-height:1.55;margin:12px 0;animation:arrival 3s ease-in-out 3}
+#skip {position:absolute;right:4%;bottom:3%;background:#0c1736b3;color:white;border:1px solid #ffffff55;border-radius:25px;padding:12px 18px}
+@keyframes arrival {0%,100%{opacity:.12;transform:translateY(6px)}18%,85%{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#lastLine{animation:none}}

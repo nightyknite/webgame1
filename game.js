@@ -53,7 +53,7 @@ function line(a, b, color, width = 2) {
 }
 function box(px, z, width, depth, height, color, top = '#a9d9e5') {
   const a = project(px - width / 2, z), b = project(px + width / 2, z);
-  const c = project(px + width / 2, z + depth), d = project(px - width / 2, z + depth);
+  const c = project(px + width / 2, z + depth);
   const aa = project(px - width / 2, z, height), bb = project(px + width / 2, z, height);
   const cc = project(px + width / 2, z + depth, height), dd = project(px - width / 2, z + depth, height);
   poly([a, b, bb, aa], color); poly([b, c, cc, bb], '#172440'); poly([aa, bb, cc, dd], top);
@@ -199,6 +199,7 @@ function makeLevel() {
   $('bossHud').hidden = true; document.body.classList.remove('boss-fight'); updateHud();
 }
 function start() {
+  if(endingTime!==null)showResult();
   enableSound(); stage = 0; count = 12; weapon = 1; fireRate = 1; shield = 0; score = 0; kills = 0;
   dailyDate=day();
   seed=mode==='daily'?dailyDate:Math.floor(Math.random()*4294967296);
@@ -224,6 +225,53 @@ function updateHud() {
   $('skillValue').textContent = overdrive > 0 ? `${overdrive.toFixed(1)}s` : skillCharge >=100 ? 'READY · E' : `${skillCharge}%`;
   $('skill').style.setProperty('--charge',`${skillCharge}%`);
 }
+let endingTime = null;
+function showResult() {
+  endingTime=null;
+  document.body.classList.remove('ending');
+  $('ending').hidden=true;
+  $('result').hidden=false;
+}
+$('skip').onclick=showResult;
+function updateEnding(dt) {
+  const previous=endingTime;
+  endingTime+=dt;
+  if(endingTime>=9)return showResult();
+  distance+=dt*5*Math.min(1,Math.max(0,6-endingTime));
+  x*=Math.exp(-dt*3);
+  const beat=Math.floor(endingTime/3);
+  if(previous===0||Math.floor(previous/3)!==beat){
+    $('epilogue').textContent=['03  /  MIDNIGHT CORE','01  /  NEON HARBOR','CROWD RUSH  /  FIN'][beat];
+    $('lastLine').textContent=[
+      '街に、朝が戻ってきた。',
+      count===1?'ミナは、仲間と走った道を振り返った。':count+'人の足音が、港に響く。',
+      count===1?'「みんなのこと、忘れないよ」':'「ただいま。みんなで帰ってきたよ」'
+    ][beat];
+  }
+  const note=Math.floor(endingTime/.5);
+  if(previous===0||Math.floor(previous/.5)!==note){
+    const melody=[330,392,494,659,0,0,392,494,587,784,0,0,659,587,494,392,523,0];
+    if(melody[note])tone(melody[note],.72,'sine',.045);
+  }
+}
+function drawFireworks(){
+  if(endingTime===null||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  for(let i=0;i<7;i++){
+    const age=endingTime-1.1-i*1.02;
+    if(age<0||age>1.7)continue;
+    const cx=W*[.19,.8,.34,.67][i%4],cy=H*(.34+.08*(i%2));
+    ctx.globalAlpha=(1-age/1.7)**2;
+    const radius=Math.min(W,H)*.18;
+    for(let ray=0;ray<52;ray++){
+      const a=ray*2.4,r=radius*(.64+.36*Math.sin(ray*57));
+      const point=t=>({x:cx+Math.cos(a)*r*(1-Math.exp(-3*t)),y:cy+Math.sin(a)*r*(1-Math.exp(-3*t))+radius*.43*t*t});
+      line(point(Math.max(0,age-.085)),point(age),['#ffcc72','#6dfff9','#ff96de'][i%3],2);
+    }
+  }
+  ctx.restore();
+}
 function finish(win) {
   state = 'end'; overdrive=0; speak(win?'やったね！ みんなで突破できた！':'あと少し！ もう一度、一緒に挑戦しよう。'); updateHud(); $('bossHud').hidden = true; document.body.classList.remove('boss-fight');
   const total = score + count * 25;
@@ -232,6 +280,13 @@ function finish(win) {
   $('resultLabel').textContent = win ? $('resultLabel').textContent : 'SQUAD LOST';
   $('resultTitle').textContent = win ? (['daily','single'].includes(mode)?'作戦成功！':'完全制覇！') : 'もう一度、突破しよう。';
   $('resultText').innerHTML = `<strong class="finalscore">${total.toLocaleString()}</strong><br>SECTOR ${sector+1} · 残り ${count}人 · 撃破 ${kills}体`;
+  if(win&&(mode==='story'||mode==='rush')){
+    $('result').hidden=true;$('ending').hidden=false;
+    document.body.classList.add('ending');
+    bullets=[];particles=[];floats=[];lean=0;slow=0;endingTime=0;updateEnding(0);
+    $('skip').focus?.();
+    return;
+  }
   tone(win ? 900 : 140, .5, 'triangle');
 }
 function clearStage() {
@@ -272,6 +327,9 @@ $('start').onclick = ()=>{mode='story';entry=0;start();}; $('restart').onclick =
 $('sound').onclick = () => { enableSound(); muted = !muted; $('sound').textContent = muted ? '音 OFF' : '音 ON'; $('sound').setAttribute('aria-pressed', String(!muted)); };
 document.querySelectorAll('[data-upgrade]').forEach(el => el.onclick = () => chooseUpgrade(el.dataset.upgrade));
 addEventListener('keydown', e => {
+  if(endingTime!==null&&['Escape',' ','Enter'].includes(e.key)){
+    e.preventDefault();if(!e.repeat)showResult();return;
+  }
   if(e.key.toLowerCase()==='e'&&!e.repeat) activateSkill();
   if (['ArrowLeft', 'ArrowRight', ' ', 'a', 'd', 'A', 'D'].includes(e.key)) { e.preventDefault(); keys.add(e.key.toLowerCase()); if (e.key === ' ' && !e.repeat) pause(); }
 });
@@ -390,6 +448,7 @@ function hitBoss(boss,bullet) {
 }
 function update(dt) {
   if (paused) return;
+  if(endingTime!==null){time+=dt;updateEnding(dt);return;}
   if(slow>0){slow-=dt;dt*=.35;}
   chainTime=Math.max(0,chainTime-dt);
   time += dt; recruitPulse = Math.max(0, recruitPulse - dt);
@@ -671,7 +730,7 @@ function draw3D() {
   // Keep menu object identity stable; textures must not be rebuilt every frame.
   if(menu && !draw3D.preview) draw3D.preview=visible;
   const engine=window.crowd3D;
-  engine.render({lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
+  engine.render({endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
   ctx.clearRect(0,0,W,H);
   for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,26,f.color);}ctx.globalAlpha=1;
   const p=engine.screen(menu?0:x,0,0);
@@ -679,7 +738,7 @@ function draw3D() {
   if(flash){ctx.fillStyle=`rgba(255,70,90,${flash})`;ctx.fillRect(0,0,W,H);}
 }
 function atmosphere(){
-  if(state==='menu')return;
+  if(state==='menu'||endingTime!==null)return;
   ctx.save();
   if(sector%6>=3){
     const rain=stage===0;
@@ -710,7 +769,7 @@ function draw() {
   ctx.save(); if (shake) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
   scenery();
   const visible = state === 'menu' ? [{ type: 'gate', z: 13, left: { n: 20 }, right: { n: 3, m: true } }, { type: 'enemy', z: 29, x: .4, hp: 60, max: 60 }, { type: 'pickup', z: 5, x: -.6 }] : objects;
-  [...visible].sort((a, b) => b.z - a.z).forEach(drawObject);
+  if(endingTime===null)[...visible].sort((a, b) => b.z - a.z).forEach(drawObject);
   for (const b of bullets) { const p = project(b.x, b.z, 25), q = project(b.x, b.z - 1.5, 25); line(p, q, weapon > 2 ? '#d0a0ff' : '#fff3a2', 3 * p.s); }
   const n = state === 'menu' ? 28 : count;
   const members = squadMembers(n, state === 'menu' ? .1 : x);
@@ -733,5 +792,5 @@ function draw() {
   const vignette = ctx.createLinearGradient(0, 0, 0, H); vignette.addColorStop(0, '#090e2570'); vignette.addColorStop(.4, '#00000000'); vignette.addColorStop(1, '#050c2830'); ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
   if (flash) { ctx.fillStyle = `rgba(255,50,80,${flash})`; ctx.fillRect(0, 0, W, H); }
 }
-function frame(now) { const dt = Math.min(.04, (now - last) / 1000 || 0); last = now; update(dt); draw(); if(!window.crowd3D)atmosphere(); requestAnimationFrame(frame); }
+function frame(now) { const dt = Math.min(.04, (now - last) / 1000 || 0); last = now; update(dt); draw(); if(!window.crowd3D)atmosphere(); drawFireworks(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);

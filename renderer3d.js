@@ -370,7 +370,7 @@ export class WorldModel {
     for(const city of [this.moving,this.city]){
     const cityBatches=new Map();
     city.updateMatrixWorld(true);
-    for(const source of [...city.children]) {
+    for(const source of city.children) {
       const key=source.material.uuid;let batch=cityBatches.get(key);
       if(!batch){batch=[];cityBatches.set(key,batch);}batch.push(source);
     }
@@ -444,6 +444,13 @@ export class WorldModel {
     this.camera.position.x+=((mobile?0:1.4)+s.x*.8-this.camera.position.x)*damping;
     this.camera.lookAt(s.x*.4,0,mobile?-9:-12);this.camera.rotateZ((s.lean||0)*-.014+Math.sin(s.time*86)*(s.shake||0)*.0009);this.camera.updateMatrixWorld();
     if(this.stage!==s.stage) {this.stage=s.stage;this.scene.background.set(theme.sky);this.scene.fog.color.set(theme.sky);this.water.material.color.set(theme.water);this.road.material=this.deckMaterial||material(theme.road);this.sun.color.set(theme.sun);}
+    if(s.endingTime!=null){
+      const dawn=THREE.MathUtils.smoothstep(s.endingTime,0,6);
+      this.scene.background.set(theme.sky).lerp(new THREE.Color(0xffccb0),dawn);
+      this.scene.fog.color.copy(this.scene.background);
+      this.sun.color.set(theme.sun).lerp(new THREE.Color(0xffc090),dawn);
+      this.stage=-1;
+    }
     const travel=s.distance*DEPTH;
     const dt=Math.max(0,Math.min(.1,s.time-(this.lastTime??s.time)));
     this.lastTime=s.time;
