@@ -31,3 +31,10 @@ test('3D monster stays visible during defeat and warning geometry matches danger
  assert.equal(w.objectModels.get(boss).visible,true);assert.equal(w.warnings.filter(o=>o.visible).length,2);assert.equal(w.beams.filter(o=>o.visible).length,2);
  s.attack=null;boss.mode='exposed';boss.hp=10;boss.weakLane=0;w.update(s);assert.equal(w.weakLane.visible,true);assert.equal(w.warnings.filter(o=>o.visible).length,0);
 });
+test('squad blends to idle and supports all reinforcements during boss combat',async()=>{
+ const {WorldModel}=await modulePromise;
+ const w=new WorldModel({withSigns:false});w.resize(390,844);
+ const s=state(250);s.objects=[{type:'boss',species:2,z:18,mode:'windup',timer:.6,hp:100}];
+ w.update(s);assert.equal(w.pace,0);assert.ok(w.fleet.every(f=>f.group.visible));
+ s.time+=.04;s.lean=1;w.update(s);assert.ok(w.pace>0);assert.ok(w.mina.rotation.z<0);
+});

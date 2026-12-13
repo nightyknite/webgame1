@@ -177,6 +177,7 @@ function applyGate(o) {
   if (!count) finish(false);
 }
 function makeLevel() {
+  lean=0;dragging=null;keys.clear();target=x;
   hits=combo=chainTime=0;
   objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
   for (let i = 0; i < 5; i++) {
@@ -264,6 +265,7 @@ function damage(amount) {
 }
 function pause() {
   if (state !== 'play') return;
+  dragging=null;keys.clear();target=x;
   paused = !paused; $('pause').textContent = paused ? '▶' : 'Ⅱ'; $('pausePanel').hidden = !paused; updateHud();
 }
 $('start').onclick = ()=>{mode='story';entry=0;start();}; $('restart').onclick = start; $('pause').onclick = pause; $('resume').onclick = pause;
@@ -275,11 +277,34 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { keys.clear(); if (state === 'play' && !paused) pause(); });
-let dragging = false;
-function move(e) { if(window.crowd3D){target=window.crowd3D.pointer(e.clientX);return;} target = Math.max(-.78, Math.min(.78, (e.clientX - W / 2) / scale)); }
-canvas.addEventListener('pointerdown', e => { dragging = true; canvas.setPointerCapture(e.pointerId); move(e); });
-canvas.addEventListener('pointermove', e => { if (dragging) move(e); });
-canvas.addEventListener('pointerup', () => dragging = false); canvas.addEventListener('pointercancel', () => dragging = false);
+let dragging = null, lean=0;
+function aimAt(px) {
+  return window.crowd3D ? window.crowd3D.pointer(px) : (px-W/2)/scale;
+}
+function clampLane(value){return Math.max(-.78,Math.min(.78,value));}
+canvas.addEventListener('pointerdown', e => {
+  if(state!=='play'||paused||dragging)return;
+  canvas.setPointerCapture(e.pointerId);
+  const touch=e.pointerType==='touch';
+  dragging={id:e.pointerId,px:e.clientX,origin:x,touch,moved:false};
+  target=touch?x:clampLane(aimAt(e.clientX));
+});
+canvas.addEventListener('pointermove', e => {
+  if(!dragging||(e.pointerId!=null&&e.pointerId!==dragging.id))return;
+  const dx=e.clientX-dragging.px;
+  if(dragging.touch&&!dragging.moved&&Math.abs(dx)<4)return;
+  dragging.moved=true;
+  target=clampLane(dragging.touch?dragging.origin+dx/Math.min(W*.32,250):aimAt(e.clientX));
+  if(dragging.touch&&Math.abs(target)===.78){
+    dragging.origin=target;dragging.px=e.clientX;
+  }
+});
+function release(e){
+  if(!dragging||(e?.pointerId!=null&&dragging.id!==e.pointerId))return;
+  if(e?.type==='pointerup'&&dragging.touch&&!dragging.moved)target=clampLane(aimAt(e.clientX));
+  dragging=null;
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,release);
 const BOSS_NAMES = ['甲殻巨獣 タイドブレイカー','灼熱竜 シンダーファング','虚空獣 アビス・アイ'];
 const BOSS_LANES = [-.62,0,.62];
 function nearestLane(value) { return BOSS_LANES.reduce((best,lane)=>Math.abs(lane-value)<Math.abs(best-value)?lane:best,0); }
@@ -308,7 +333,7 @@ function updateBoss(boss,dt) {
     const dps=(count*.13+2)*(1+(weapon-1)*.45)*boost*(1+tier()*.06)*fireRate/.23;
     boss.hp=boss.max=Math.max(boss.max,dps*15);
     boss.mode='intro';boss.timer=1.7;boss.phase=1;boss.round=0;boss.armor=2;boss.armorDamage=0;boss.weakLane=0;
-    boss.species??=stage;attack=null;announce(BOSS_NAMES[boss.species]);speak(['ハサミが来る！ 両端が赤なら中央へ！','炎の返しに注意！ 二撃目まで見て！','目が開いた！ 赤くないレーンへ！'][stage]);tone(90,.5,'sawtooth');
+    boss.species??=stage;attack=null;announce('');speak(['ハサミが来る！ 両端が赤なら中央へ！','炎の返しに注意！ 二撃目まで見て！','目が開いた！ 赤くないレーンへ！'][stage]);tone(90,.5,'sawtooth');
   }
   boss.timer=Math.max(0,boss.timer-dt);
   boss.phase=boss.hp/boss.max<.32?3:boss.hp/boss.max<.65?2:1;
@@ -375,9 +400,12 @@ function update(dt) {
   if (toastTime > 0) { toastTime -= dt; if (toastTime <= 0) $('toast').textContent = ''; }
   if (state !== 'play') return;
   overdrive=Math.max(0,overdrive-dt);
-  if (keys.has('arrowleft') || keys.has('a')) target -= dt * 1.7;
-  if (keys.has('arrowright') || keys.has('d')) target += dt * 1.7;
-  target = Math.max(-.78, Math.min(.78, target)); x += (target - x) * Math.min(1, dt * 12);
+  const axis=Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));
+  const previous=x;
+  if(axis) target=x=clampLane(x+axis*dt*2.65);
+  else x+=(target-x)*(1-Math.exp(-24*dt));
+  const velocity=(x-previous)/Math.max(dt,.001);
+  lean+=(Math.max(-1,Math.min(1,velocity/2.65))-lean)*(1-Math.exp(-15*dt));
   const boss = objects.find(o => o.type === 'boss');
   const speed = boss.z <= 18 ? 0 : 5.5 + stage * .5 + (sector>=3?1:0);
   distance += speed * dt;
@@ -643,7 +671,7 @@ function draw3D() {
   // Keep menu object identity stable; textures must not be rebuilt every frame.
   if(menu && !draw3D.preview) draw3D.preview=visible;
   const engine=window.crowd3D;
-  engine.render({sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
+  engine.render({lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
   ctx.clearRect(0,0,W,H);
   for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,26,f.color);}ctx.globalAlpha=1;
   const p=engine.screen(menu?0:x,0,0);

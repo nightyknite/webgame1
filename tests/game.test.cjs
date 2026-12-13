@@ -150,3 +150,24 @@ test('overflow and chain explosions give shield and escalating points',()=>{
  g.run("objects=[100,30,10].map((hp,i)=>({type:'enemy',hp,max:hp,x:0,z:i*5}));kill(objects[0])");
  assert.equal(g.run('combo'),3);assert.equal(g.run('score'),950);
 });
+test('touch drag starts at the squad, tracks one finger and reverses at the edge',()=>{
+ const g=boot(390,844);g.run('start();x=target=-.3');
+ const input=g.elements.game.listeners;
+ input.pointerdown({pointerType:'touch',pointerId:1,clientX:300});
+ assert.equal(g.run('target'),-.3);
+ input.pointermove({pointerId:2,clientX:40});
+ assert.equal(g.run('target'),-.3);
+ input.pointermove({pointerId:1,clientX:60});
+ assert.equal(g.run('target'),-.78);
+ input.pointermove({pointerId:1,clientX:80});
+ assert.ok(g.run('target')>-.78);
+ input.pointercancel({pointerId:1,type:'pointercancel'});
+ input.pointerdown({pointerType:'touch',pointerId:3,clientX:195});
+ input.pointerup({pointerId:3,type:'pointerup',clientX:195});
+ assert.equal(g.run('target'),0);
+});
+test('keyboard responds immediately and does not drift after release',()=>{
+ const g=boot();g.run("start();keys.add('d');update(.02)");
+ const pos=g.run('x');assert.ok(pos>.05);
+ g.run('keys.clear();update(.02)');assert.equal(g.run('x'),pos);
+});
