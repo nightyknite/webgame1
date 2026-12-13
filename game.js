@@ -84,47 +84,137 @@ function squadMembers(n = count, center = x) {
     z: Math.floor(i / f.columns) * .48
   }));
 }
+const routes = [...themes.map(t=>t.name),'RAIN DISTRICT','SOLAR FOUNDRY','ECLIPSE SPIRE'];
+const units = ['軽装部隊','重装隊','ドローン','装甲車','大型メカ','航空隊','全軍覚醒'];
+const tier = () => [30,60,100,150,200,250].filter(n=>count>=n).length;
+let laser=false,dailyDate=0;
+let mode='story', entry=0, sector=0, seed=0, combo=0, chainTime=0, shots=0, boost=1, hits=0, slow=0;
+let book={};
+try {book=JSON.parse(localStorage.getItem('rush10'))||{};}catch{}
+function save(){
+  try {localStorage.setItem('rush10',JSON.stringify(book));}catch{}
+}
+function earn(key){if(!book[key]){book[key]=true;save();}}
+function day(){
+  const d=new Date();
+  return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+}
+function random(){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+}
+function launch(kind,at=0){mode=kind;entry=at;$('base').close();start();}
+function dress(){
+  const hue=book.skin===1?145:book.skin===2?270:0;
+  document.body.style?.setProperty('--hue',hue+'deg');
+  $('skin').textContent='ミナ / '+['ラベンダー','サンセット','アクア'][book.skin||0]+'　↻';
+}
+dress();
+$('skin').onclick=()=>{
+  book.skin=((book.skin||0)+1)%(book.crown?3:book.century?2:1);dress();save();
+};
+$('ops').onclick=()=>{
+  $('routes').innerHTML=routes.map((name,i)=>`<button data-route="${i}">0${i+1} · ${book['rank'+i]||'—'}<small>${name}</small></button>`).join('');
+  document.querySelectorAll('[data-route]').forEach(el=>el.onclick=()=>launch('single',+el.dataset.route));
+  $('today').textContent=day()+' · '+(book.date===day()?'達成':'固定コース');
+  $('records').textContent=[['century','百人隊長 / 100人 · サンセット解放'],['crown','覚醒者 / 250人 · アクア解放'],['chain','連撃王 / 5連撃'],['ace','討伐王 / ボスラッシュ制覇']].map(([k,v])=>(book[k]?'◆ ':'◇ ')+v).join('\n')+'\n装備　'+['RIFLE','BLASTER','PLASMA','LASER','NOVA'].map(k=>book[k]?k:'？').join(' · ')+'\n最高周回　'+(book.depth||0)+' 区間';
+  $('base').showModal();
+};
+$('closeBase').onclick=()=>$('base').close();
+document.querySelectorAll('[data-mode]').forEach(el=>el.onclick=()=>launch(el.dataset.mode));
+function gatePair(i){
+  const choices=[
+    [{n:20+stage*5},{n:2,m:true}],
+    [{n:50},{n:0,label:'LASER',power:1}],
+    [{n:0,label:'盾+50',guard:50},{n:0,label:'火力+30%',buff:.3}],
+    [{n:-20,label:'−20 / 火力×2',buff:1},{n:2,m:true}],
+    [{n:80},{n:2,m:true}],
+    [{n:0,label:'全回復',heal:true},{n:0,label:'NOVA +2',power:2}]
+  ];
+  const pair=choices[i];
+  if(random()<.5)pair.reverse();
+  return {left:pair[0],right:pair[1]};
+}
+function recruit(n){
+  const extra=Math.max(0,n-MAX_SQUAD);
+  count=Math.max(0,Math.min(MAX_SQUAD,n));shield+=extra;
+  return extra;
+}
+function kill(enemy){
+  enemy.done=true;
+  kills++;combo=chainTime>0?combo+1:1;chainTime=6;
+  if(combo>=5)earn('chain');
+  score+=150*Math.min(combo,5);skillCharge=Math.min(100,skillCharge+10);
+  burst(enemy.x,enemy.z,'#ff9452',40);tone(100,.2,'sawtooth');shake=4;
+  floating(combo+' HIT ×'+Math.min(combo,5),enemy.x,enemy.z,'#ffe485');
+  for(const other of objects){
+    if(other.type!=='enemy'||other.done||other.hp<=0||Math.abs(other.z-enemy.z)>6)continue;
+    other.hp-=enemy.max*.65;
+    if(other.hp<=0)kill(other);
+  }
+}
 function applyGate(o) {
   if (o.done) return;
   o.done = true;
   const selected = x < 0 ? o.left : o.right, before = count;
-  count = Math.max(0, Math.min(MAX_SQUAD, selected.m ? count * selected.n : count + selected.n));
+  const oldTier=tier();
+  const extra=recruit(selected.heal?250:selected.m?count*selected.n:count+selected.n);
+  shield+=selected.guard||0;
+  if(selected.power){weapon+=selected.power;if(selected.power===1){earn('LASER');laser=true;}else earn('NOVA');}
+  boost=Math.min(5,boost*(1+(selected.buff||0)));
   recruitFrom = before; recruitPulse = 1;
   const delta = count - before, sign = delta >= 0 ? '+' : '';
   gateEchoes.push({ x: x < 0 ? -.5 : .5, z: o.z, life: .65, text: count === MAX_SQUAD && delta === 0 ? 'MAX 250' : `${sign}${delta}` });
-  floating(`${sign}${delta} JOINED`, x, formation().front, delta < 0 ? '#ff8394' : '#bdff80');
+  floating(selected.label||(extra?`盾 +${extra}`:`${sign}${delta} JOINED`), x, formation().front, delta < 0 ? '#ff8394' : '#bdff80');
   announce(count === MAX_SQUAD ? `${before} → 250人 · MAX` : `${before} → ${count}人`);
   burst(x, o.z, delta < 0 ? '#ff8394' : '#bdff80', 40);
   tone(delta < 0 ? 150 : 750, .18, 'triangle'); score += 50;
   skillCharge = Math.min(100,skillCharge+25);
   speak(delta>0 ? `${count}人になったよ！ この調子で進もう。` : count===250 ? '最大戦力！ みんな、いくよ！' : '大丈夫、まだ立て直せるよ！');
+  if(selected.label||extra){announce(selected.label||'MAX · 余剰戦力 → 盾 +'+extra);speak('強化完了！ 次の敵に備えて。');}
+  if(tier()>oldTier){announce(count+'人 · '+units[tier()]+'参戦！');burst(x,0,'#75ffed',80);tone(1250,.3);}
   updateHud();
   if (!count) finish(false);
 }
 function makeLevel() {
+  hits=combo=chainTime=0;
   objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
   for (let i = 0; i < 5; i++) {
     const z = 20 + i * 25;
-    objects.push({ type: 'gate', z, left: i % 2 ? { n: 2, m: true } : { n: 20 + stage * 5 }, right: i % 2 ? { n: -18 - stage * 4 } : { n: 2, m: true } });
+    const lane=sector<3?(i%2?.5:-.5):random()>.5?.5:-.5;
+    objects.push({type:'gate',z,...gatePair(i)});
+    if(i>0)objects.push({type:'enemy',z:z+14,x:lane,hp:20+i*4,max:20+i*4});
     const hp = (35 + i * 16) * (1 + stage * .65);
-    objects.push({ type: 'enemy', z: z + 11, x: i % 2 ? -.5 : .5, hp, max: hp });
-    if (i > 0) objects.push({ type: 'barrier', z: z + 17, x: i % 2 ? .5 : -.5 });
+    objects.push({ type: 'enemy', z: z + 11, x: -lane, hp, max: hp });
+    if (i > 0) objects.push({ type: 'barrier', z: z + (i===4?8:17), x: lane });
   }
+  objects.push({type:'gate',z:134,...gatePair(5)});
   objects.push({ type: 'pickup', z: 53, x: -.5 });
   objects.push({ type: 'pickup', z: 103, x: .5 });
-  const hp = 4200 * (1 + stage * .75);
+  const hp = 4200 * (sector>=3?1.45:1) * (mode==="endless"?1.26**sector:1) * (1 + stage * .75);
   objects.push({ type: 'boss', z: END, x: 0, hp, max: hp, species:stage });
-  $('stage').textContent = `0${stage + 1} / 03 · ${themes[stage].name}`;
+  if(mode==='rush'){objects=objects.slice(-1);objects[0].z=18;distance=137;}
+  $('stage').textContent = `${sector+1} · ${routes[sector%6]}`;
   $('bossHud').hidden = true; document.body.classList.remove('boss-fight'); updateHud();
 }
 function start() {
   enableSound(); stage = 0; count = 12; weapon = 1; fireRate = 1; shield = 0; score = 0; kills = 0;
+  dailyDate=day();
+  seed=mode==='daily'?dailyDate:Math.floor(Math.random()*4294967296);
+  sector=mode==='daily'?seed%6:entry;stage=sector%3;
+  boost=1;shots=slow=0;laser=false;
+  if(mode==='rush'){count=150;weapon=4;shield=50;}
   x = target = 0; shot = 0; skillCharge=50;overdrive=0; recruitPulse = 0; recruitFrom = 12; state = 'play'; paused = false; shake = flash = 0;
   document.body.classList.add('playing'); $('result').hidden = true; $('upgrade').hidden = true;
-  $('pause').textContent = 'Ⅱ'; $('pausePanel').hidden = true; keys.clear(); makeLevel(); announce('STAGE 01 · NEON HARBOR'); speak('私についてきて！ 光るゲートで仲間を増やそう。');
+  $('pause').textContent = 'Ⅱ'; $('pausePanel').hidden = true; keys.clear(); makeLevel(); announce(routes[sector%6]); speak(mode==='rush'?'三連戦だよ！ 回避に集中して。':'私についてきて！ 光るゲートで仲間を増やそう。');
 }
 function updateHud() {
-  $('count').textContent = count; $('weapon').textContent = `LV.${weapon} ${weapon > 2 ? 'PLASMA' : weapon > 1 ? 'BLASTER' : 'RIFLE'}`;
+  earn(weapon>2?'PLASMA':weapon>1?'BLASTER':'RIFLE');
+  if(count>=100)earn('century');
+  if(count>=250)earn('crown');
+  $('cut').hidden=overdrive<3.25;
+  $('guide').textContent=units[tier()]+' · 火力 ×'+(boost*(1+tier()*.06)).toFixed(2)+(chainTime>0?' · '+combo+' HIT':'');
+  $('count').textContent = count; $('weapon').textContent = `LV.${weapon} ${laser?'LASER':weapon > 2 ? 'PLASMA' : weapon > 1 ? 'BLASTER' : 'RIFLE'}`;
   $('shield').textContent = shield ? `SHIELD ${shield}` : 'AUTO FIRE';
   $('progress').style.width = Math.min(100, distance / (END - 17) * 100) + '%';
   $('score').textContent = score.toLocaleString();
@@ -138,25 +228,36 @@ function finish(win) {
   const total = score + count * 25;
   if (total > best) { best = total; try { localStorage.setItem('crowdrush-best', best); } catch {} }
   $('best').textContent = best.toLocaleString(); $('result').hidden = false;
-  $('resultLabel').textContent = win ? 'ALL SECTORS CLEARED' : 'SQUAD LOST';
-  $('resultTitle').textContent = win ? '完全制覇！' : 'もう一度、突破しよう。';
-  $('resultText').innerHTML = `<strong class="finalscore">${total.toLocaleString()}</strong><br>STAGE ${stage + 1} / 3 · 残り ${count}人 · 撃破 ${kills}体`;
+  $('resultLabel').textContent = win ? $('resultLabel').textContent : 'SQUAD LOST';
+  $('resultTitle').textContent = win ? (['daily','single'].includes(mode)?'作戦成功！':'完全制覇！') : 'もう一度、突破しよう。';
+  $('resultText').innerHTML = `<strong class="finalscore">${total.toLocaleString()}</strong><br>SECTOR ${sector+1} · 残り ${count}人 · 撃破 ${kills}体`;
   tone(win ? 900 : 140, .5, 'triangle');
 }
 function clearStage() {
   score += 1000 * (stage + 1); updateHud(); attack = null; $('bossHud').hidden = true; document.body.classList.remove('boss-fight');
-  if (stage === 2) return finish(true);
-  state = 'upgrade'; overdrive=0;speak('ナイスラン！ 次の作戦に備えて強化を選ぼう。'); $('upgrade').hidden = false; $('clearStage').textContent = `SECTOR 0${stage + 1} CLEAR`; updateHud();
+  const grade=['S','A','B','C'][Math.min(3,hits)];
+  const key=(mode==='single'?'rank':mode+'Rank')+sector%6;
+  if(!book[key]||'SABC'.indexOf(grade)<'SABC'.indexOf(book[key]))book[key]=grade;
+  if(mode==='daily')book.date=dailyDate;
+  if(mode==='rush'&&stage===2)book.ace=true;
+  if(mode==='endless')book.depth=Math.max(book.depth||0,sector+1);
+  save();
+  $('resultLabel').textContent='CLEAR · RANK '+grade;
+  if(mode==='single'||mode==='daily'||(stage===2&&mode!=='endless'))return finish(true);
+  document.querySelectorAll('[data-upgrade="speed"]').forEach(el=>{el.disabled=fireRate>=4;});
+  state = 'upgrade'; overdrive=0;speak('ナイスラン！ 次の作戦に備えて強化を選ぼう。'); $('upgrade').hidden = false; $('clearStage').textContent = `SECTOR ${sector+1} CLEAR · RANK ${grade}`; updateHud();
   tone(1000, .4, 'triangle');
 }
 function chooseUpgrade(kind) {
   if (state !== 'upgrade') return;
+  if(kind==='speed'&&fireRate>=4)return;
   if (kind === 'power') weapon++;
-  if (kind === 'speed') fireRate += .5;
-  if (kind === 'squad') { count = Math.min(250, count + 35); shield += 25; }
-  stage++; count = Math.max(15, count); state = 'play'; $('upgrade').hidden = true; makeLevel(); announce(themes[stage].name);
+  if (kind === 'speed') fireRate=Math.min(4,fireRate+.5);
+  if (kind === 'squad') { recruit(count+35); shield += 25; }
+  sector++;stage=sector%3; count = Math.max(15, count); state = 'play'; $('upgrade').hidden = true; makeLevel(); announce(routes[sector%6]);
 }
 function damage(amount) {
+  hits++;chainTime=0;
   const absorbed = Math.min(shield, amount); shield -= absorbed; count = Math.max(0, count - (amount - absorbed));
   flash = .18; shake = 9; burst(x, 0, '#ff7189', 25); tone(85, .16, 'sawtooth');
   floating(`−${amount - absorbed}`, x, 0, '#ff8e9d'); if (!count) finish(false);
@@ -165,7 +266,7 @@ function pause() {
   if (state !== 'play') return;
   paused = !paused; $('pause').textContent = paused ? '▶' : 'Ⅱ'; $('pausePanel').hidden = !paused; updateHud();
 }
-$('start').onclick = start; $('restart').onclick = start; $('pause').onclick = pause; $('resume').onclick = pause;
+$('start').onclick = ()=>{mode='story';entry=0;start();}; $('restart').onclick = start; $('pause').onclick = pause; $('resume').onclick = pause;
 $('sound').onclick = () => { enableSound(); muted = !muted; $('sound').textContent = muted ? '音 OFF' : '音 ON'; $('sound').setAttribute('aria-pressed', String(!muted)); };
 document.querySelectorAll('[data-upgrade]').forEach(el => el.onclick = () => chooseUpgrade(el.dataset.upgrade));
 addEventListener('keydown', e => {
@@ -204,8 +305,10 @@ function updateBossHud(boss) {
 }
 function updateBoss(boss,dt) {
   if(!boss.mode) {
+    const dps=(count*.13+2)*(1+(weapon-1)*.45)*boost*(1+tier()*.06)*fireRate/.23;
+    boss.hp=boss.max=Math.max(boss.max,dps*15);
     boss.mode='intro';boss.timer=1.7;boss.phase=1;boss.round=0;boss.armor=2;boss.armorDamage=0;boss.weakLane=0;
-    boss.species??=stage;attack=null;announce(BOSS_NAMES[boss.species]);speak('大きい…！ 攻撃を避けた後、光るコアを狙おう！');tone(90,.5,'sawtooth');
+    boss.species??=stage;attack=null;announce(BOSS_NAMES[boss.species]);speak(['ハサミが来る！ 両端が赤なら中央へ！','炎の返しに注意！ 二撃目まで見て！','目が開いた！ 赤くないレーンへ！'][stage]);tone(90,.5,'sawtooth');
   }
   boss.timer=Math.max(0,boss.timer-dt);
   boss.phase=boss.hp/boss.max<.32?3:boss.hp/boss.max<.65?2:1;
@@ -255,13 +358,15 @@ function hitBoss(boss,bullet) {
     }
   }
   if(boss.hp===0) {
-    boss.mode='dying';boss.timer=1.6;boss.deathProgress=0;attack=null;score+=1000;kills++;
+    slow=.8;boss.mode='dying';boss.timer=1.6;boss.deathProgress=0;attack=null;score+=1000;kills++;
     burst(boss.x,boss.z,'#c8ff84',80);announce('MONSTER DOWN');tone(130,.5,'sawtooth');
   }
   updateBossHud(boss);
 }
 function update(dt) {
   if (paused) return;
+  if(slow>0){slow-=dt;dt*=.35;}
+  chainTime=Math.max(0,chainTime-dt);
   time += dt; recruitPulse = Math.max(0, recruitPulse - dt);
   gateEchoes.forEach(e => e.life -= dt); gateEchoes = gateEchoes.filter(e => e.life > 0);
   shake = Math.max(0, shake - dt * 35); flash = Math.max(0, flash - dt);
@@ -274,7 +379,7 @@ function update(dt) {
   if (keys.has('arrowright') || keys.has('d')) target += dt * 1.7;
   target = Math.max(-.78, Math.min(.78, target)); x += (target - x) * Math.min(1, dt * 12);
   const boss = objects.find(o => o.type === 'boss');
-  const speed = boss.z <= 18 ? 0 : 5.5 + stage * .5;
+  const speed = boss.z <= 18 ? 0 : 5.5 + stage * .5 + (sector>=3?1:0);
   distance += speed * dt;
   for (const o of objects) {
     o.z -= speed * dt;
@@ -304,8 +409,9 @@ function update(dt) {
     shot = .23 / (fireRate*(overdrive>0?1.8:1));
     const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < 32 && (o.type !== 'boss' || (o.mode && !['intro','dying'].includes(o.mode)))).sort((a, b) => a.z - b.z)[0];
     if (enemy) {
+      const critical=++shots%7===0;
       const volleys = Math.min(7, Math.ceil(count / 15));
-      for (let i = 0; i < volleys; i++) bullets.push({ x: x + (i - (volleys - 1) / 2) * .055, originX:x, z: 1, enemy, damage: (count * .13 + 2) * (1 + (weapon - 1) * .45) / volleys });
+      for (let i = 0; i < volleys; i++) bullets.push({ x: x + (i - (volleys - 1) / 2) * .055, originX:x, z: 1, enemy, critical:critical&&i===0, damage: boost*(1+tier()*.06)*(critical?1.6:1)*(count * .13 + 2) * (1 + (weapon - 1) * .45) / volleys });
       tone(180 + weapon * 60, .035, 'square', .012);
     }
   }
@@ -314,13 +420,10 @@ function update(dt) {
     if (b.z >= b.enemy.z) {
       b.dead = true;
       if (b.enemy.hp > 0 && !b.enemy.done) {
+        if(b.critical)floating('CRITICAL!',b.enemy.x,b.enemy.z,'#ffda71');
         if(b.enemy.type==='boss') { hitBoss(b.enemy,b); continue; }
         b.enemy.hp -= b.damage; b.enemy.hit = .08; burst(b.enemy.x, b.enemy.z, '#ffdc8d', 2);
-        if (b.enemy.hp <= 0) {
-          kills++;skillCharge=Math.min(100,skillCharge+10); score += b.enemy.type === 'boss' ? 1000 : 150;
-          burst(b.enemy.x, b.enemy.z, '#ff7f93', 40); tone(100, .2, 'sawtooth'); shake = 4;
-
-        }
+        if(b.enemy.hp<=0)kill(b.enemy);
       }
     }
   }
@@ -520,8 +623,8 @@ function drawObject(o) {
       for(let scan=1;scan<6;scan++) line(project(px-.44,o.z,scan*17),project(px+.44,o.z,scan*17),color+'30',1);
       line(a,b,color,6*p.s);
       line(a, aa, color, 4 * p.s); line(b, bb, color, 4 * p.s); line(aa, bb, color, 5 * p.s);
-      label((gate.m ? '×' : gate.n > 0 ? '+' : '') + gate.n, p.x, p.y - 45 * p.s, 46 * p.s);
-      label(gate.m ? 'MULTIPLY' : gate.n > 0 ? 'RECRUIT' : 'DANGER', p.x, p.y - 88 * p.s, 10 * p.s, color);
+      label(gate.label||(gate.m ? '×' : gate.n > 0 ? '+' : '') + gate.n, p.x, p.y - 45 * p.s, (gate.label?24:46) * p.s);
+      label(gate.label?'BOOST':gate.m ? 'MULTIPLY' : gate.n > 0 ? 'RECRUIT' : 'DANGER', p.x, p.y - 88 * p.s, 10 * p.s, color);
     }
   } else if (o.type === 'barrier') {
     box(o.x, o.z, .65, 1.4, 30, '#d45d67', '#ffb77a'); label('≋', p.x, p.y - 9 * p.s, 28 * p.s, '#402d40');
@@ -540,15 +643,42 @@ function draw3D() {
   // Keep menu object identity stable; textures must not be rebuilt every frame.
   if(menu && !draw3D.preview) draw3D.preview=visible;
   const engine=window.crowd3D;
-  engine.render({stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
+  engine.render({sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
   ctx.clearRect(0,0,W,H);
   for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,26,f.color);}ctx.globalAlpha=1;
   const p=engine.screen(menu?0:x,0,0);
   ctx.fillStyle='#132d45dd';ctx.beginPath();ctx.roundRect(p.x-36,p.y+18,72,32,16);ctx.fill();label(String(n),p.x,p.y+41,22,'#ddffff');
   if(flash){ctx.fillStyle=`rgba(255,70,90,${flash})`;ctx.fillRect(0,0,W,H);}
 }
+function atmosphere(){
+  if(state==='menu')return;
+  ctx.save();
+  if(sector%6>=3){
+    const rain=stage===0;
+    ctx.strokeStyle=['#bdeaff66','#ffba68bb','#da96ff88'][stage];
+    ctx.beginPath();
+    for(let i=0;i<90;i++){
+      const y=(time*(rain?650:65)+i*73.7)%H;
+      const px=(i*177.9+Math.sin(time+i)*12)%W;
+      ctx.moveTo(px,rain?y:H-y);ctx.lineTo(px+2,rain?y-14:H-y+3);
+    }
+    ctx.stroke();
+  }
+  const boss=objects.find(o=>o.type==='boss');
+  if(boss?.mode==='dying'){
+    const t=boss.deathProgress;
+    for(const side of [-1,1]){
+      const p=window.crowd3D?window.crowd3D.screen(side,17,0):project(side,17);
+      for(let i=0;i<18;i++){
+        ctx.fillStyle='rgba(58,62,84,'+(.22*(1-t))+')';
+        ctx.beginPath();ctx.arc(p.x+Math.sin(i*67)*t*90,p.y-t*(65+i*7),t*(20+i),0,Math.PI*2);ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
 function draw() {
-  if(window.crowd3D){draw3D();return;}
+  if(window.crowd3D){draw3D();atmosphere();return;}
   ctx.save(); if (shake) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
   scenery();
   const visible = state === 'menu' ? [{ type: 'gate', z: 13, left: { n: 20 }, right: { n: 3, m: true } }, { type: 'enemy', z: 29, x: .4, hp: 60, max: 60 }, { type: 'pickup', z: 5, x: -.6 }] : objects;
@@ -575,5 +705,5 @@ function draw() {
   const vignette = ctx.createLinearGradient(0, 0, 0, H); vignette.addColorStop(0, '#090e2570'); vignette.addColorStop(.4, '#00000000'); vignette.addColorStop(1, '#050c2830'); ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
   if (flash) { ctx.fillStyle = `rgba(255,50,80,${flash})`; ctx.fillRect(0, 0, W, H); }
 }
-function frame(now) { const dt = Math.min(.04, (now - last) / 1000 || 0); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+function frame(now) { const dt = Math.min(.04, (now - last) / 1000 || 0); last = now; update(dt); draw(); if(!window.crowd3D)atmosphere(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);

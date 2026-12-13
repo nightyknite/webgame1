@@ -130,3 +130,23 @@ test('boss strike deals damage once and pause freezes the telegraph timer',()=>{
  const g=boot();g.run(`start();count=100;const b=objects.find(o=>o.type==='boss');b.z=18;updateBoss(b,.01);b.mode='windup';b.timer=.01;attack={kind:'slam',lanes:[0],width:.3,timer:.01};pause();update(1)`);assert.equal(g.run('b.timer'),.01);
  g.run('pause();update(.02)');const after=g.run('count');assert.ok(after<100);g.run('update(.02)');assert.equal(g.run('count'),after);
 });
+test('daily route repeats and single runs stop after one sector',()=>{
+ const g=boot();g.run("mode='daily';start()");
+ const layout=g.run('JSON.stringify(objects)');
+ g.run('start()');assert.equal(g.run('JSON.stringify(objects)'),layout);
+ g.run('clearStage()');assert.equal(g.run('state'),'end');assert.equal(g.run('book.date'),g.run('dailyDate'));
+ g.run("mode='single';entry=5;start();damage(1);clearStage()");assert.equal(g.run('state'),'end');assert.equal(g.run('book.rank5'),'A');
+});
+test('rush skips roads and endless continues past six sectors',()=>{
+ const g=boot();g.run("mode='rush';start()");assert.equal(g.run('objects.length'),1);
+ g.run("clearStage();chooseUpgrade('power');clearStage();chooseUpgrade('speed');clearStage()");
+ assert.equal(g.run('book.ace'),true);
+ g.run("mode='endless';start();for(let i=0;i<6;i++){clearStage();chooseUpgrade('power')}update(.02)");
+ assert.equal(g.run('sector'),6);assert.equal(g.run('state'),'play');
+});
+test('overflow and chain explosions give shield and escalating points',()=>{
+ const g=boot();g.run("start();count=240;x=-.5;applyGate({left:{n:20}})");
+ assert.equal(g.run('shield'),10);
+ g.run("objects=[100,30,10].map((hp,i)=>({type:'enemy',hp,max:hp,x:0,z:i*5}));kill(objects[0])");
+ assert.equal(g.run('combo'),3);assert.equal(g.run('score'),950);
+});

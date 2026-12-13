@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#10182e">
   <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
   <title>CROWD RUSH — Neon Offensive</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <main>
@@ -17,7 +17,7 @@
   </header>
   <div id="hud">
     <div class="squad"><small>SQUAD</small><strong id="count">12</strong><span>RUNNERS</span></div>
-    <div class="distance"><small id="stage">03 SECTORS · ONE MISSION</small><div class="track"><i id="progress"></i></div><div class="loadout"><span id="weapon">LV.1 RIFLE</span><span id="shield">AUTO FIRE</span></div></div>
+    <div class="distance"><small id="stage">06 SECTORS · ONE MISSION</small><div class="track"><i id="progress"></i></div><div class="loadout"><span id="weapon">LV.1 RIFLE</span><span id="shield">AUTO FIRE</span></div></div>
     <div class="scoreboard"><small>SCORE</small><strong id="score">0</strong><span>BEST <b id="best">0</b></span></div>
   </div>
   <div id="bossHud" hidden><strong id="bossName">MONSTER</strong><span id="bossPhase"></span><div><i id="bossHealth"></i></div><p id="bossHint"></p></div>
@@ -27,12 +27,12 @@
     <div class="eyebrow"><i></i> THE CITY IS YOUR BATTLEFIELD</div>
     <h1>その一歩が、<br><em>大軍になる。</em></h1>
     <p>隊長ミナと、仲間を増やして駆け抜けよう。<br>光のゲート、強化する武器、待ち受けるボス。</p>
-    <div class="features"><span><b>03</b> SECTORS</span><span><b>250</b> RUNNERS</span><span><b>∞</b> RETRIES</span></div>
+    <div class="features"><span><b>06</b> SECTORS</span><span><b>250</b> RUNNERS</span><span><b>∞</b> RETRIES</span></div>
     <button id="start" class="primary">作戦を開始 <span>LET’S RUSH</span></button>
-    <div class="instructions">ドラッグ / ← → / A D で移動 · 射撃はオート</div>
+    <button id="ops">作戦マップ · 特別任務 · コレクション　↗</button><div class="instructions">ドラッグ / ← → / A D で移動 · 射撃はオート</div>
   </section>
   <section id="result" class="panel" hidden>
-    <div class="eyebrow" id="resultLabel"></div><h2 id="resultTitle"></h2><p id="resultText"></p><button id="restart" class="primary">もう一度挑戦 <span>RETRY</span></button>
+    <div class="eyebrow" id="resultLabel"></div><h2 id="resultTitle"></h2><p id="resultText"></p><button id="restart" class="primary">もう一度挑戦 <span>RETRY</span></button><a class="home" href="./">作戦メニューへ</a>
   </section>
   <section id="upgrade" class="panel" hidden>
     <div class="eyebrow" id="clearStage"></div><h2>次の突破口を選べ。</h2><p>強化はこのランの最後まで有効。</p>
@@ -46,9 +46,20 @@
   <aside id="navigator"><img src="assets/mina.webp" alt=""><div><small>CAPTAIN MINA</small><p id="minaLine" aria-live="polite">私についてきて！ 一緒に突破しよう。</p></div></aside>
   <button id="skill" disabled><span>ミナの援護</span><strong id="skillValue">50%</strong><small>OVERDRIVE</small></button>
   <div id="guide">左右に移動してゲートを選択 · 射撃はオート</div>
-  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 05</span><span>MOVE SMART. GROW STRONG.</span></footer>
+  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 10</span><span>MOVE SMART. GROW STRONG.</span></footer>
+<dialog id="base">
+<button id="closeBase" aria-label="閉じる">×</button>
+<div class="eyebrow">MISSION CONTROL</div><h2>作戦マップ</h2>
+<p>各地点から単独出撃 · 最高評価を記録</p>
+<div class="routes" id="routes"></div>
+<h3>特別任務</h3>
+<div class="routes"><button data-mode="rush">ボスラッシュ<small>150人で3連戦</small></button><button data-mode="endless">エンドレス<small>強化しながら周回</small></button><button data-mode="daily">デイリー<small id="today"></small></button></div>
+<h3>実績と装備</h3><p id="records"></p>
+<button id="skin">ミナの衣装</button>
+</dialog>
+<div id="cut" hidden><img src="assets/mina.webp" alt="">MINA / OVERDRIVE</div>
 </main>
-<script src="game.js?v=5"></script>
-<script type="module" src="renderer3d.js?v=5"></script>
+<script src="game.js?v=10"></script>
+<script type="module" src="renderer3d.js?v=10"></script>
 </body>
 </html>
