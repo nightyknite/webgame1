@@ -1,3 +1,5 @@
+import {loadPilot} from './pilot.js?v=17';
+import {Route,routePoint} from './route.js?v=17';
 import * as THREE from './vendor/three.module.js';
 import { createMonster } from './monster3d.js?v=11';
 export { createMonster };
@@ -184,9 +186,12 @@ export class SquadBatch {
     for(let i=0;i<n;i++) {
       const m=members[i], born=m.index>=recruitFrom?Math.max(.01,Math.min(1,(1-spawn)*4)):1;
       this.dummy.rotation.x=(pace-1)*.05;
-      this.dummy.userData.animate(time*10+i*1.7,true,pace);this.dummy.updateMatrixWorld(true);
+      const rhythm=time*(9.6+.56*Math.sin(i*37))+i*1.7;
+      this.dummy.userData.animate(rhythm,true,pace);this.dummy.updateMatrixWorld(true);
       const scale=(.87-.33*THREE.MathUtils.smoothstep(n,45,150))*born*(.96+.06*Math.sin(i*23));
-      this.pos.set(m.x*WORLD_WIDTH-lean*.20/(1+m.z),0,-m.z*DEPTH);this.size.setScalar(scale);
+      const lag=lean*(.12+.36/(1+m.z));
+      const sway=.05*Math.sin(rhythm*.5)*pace;
+      this.pos.set(m.x*WORLD_WIDTH-lag+sway,0,-m.z*DEPTH+.085*Math.cos(i*32));this.size.setScalar(scale);
       this.root.compose(this.pos,this.q,this.size);
       for(const p of this.parts){this.matrix.multiplyMatrices(this.root,p.source.matrixWorld);p.batch.setMatrixAt(i,this.matrix);}
     }
@@ -336,7 +341,6 @@ export class WorldModel {
       this.deckMaterial=new THREE.MeshStandardMaterial({map:this.deck,roughness:.4,metalness:.18});
     }
     this.road=box(this.scene,palettes[0].road,[0,-.3,-35],[12,.6,100]);
-    for(const side of [-1,1]) {box(this.scene,0xf1f4ed,[side*6.2,.04,-35],[.35,.35,100]);box(this.scene,0x73e9d2,[side*6.15,.24,-35],[.1,.06,100]);}
     this.moving=new THREE.Group();this.scene.add(this.moving);
     for(let i=-4;i<32;i++) {
       const zz=-i*4;
@@ -353,7 +357,7 @@ export class WorldModel {
     // Harbour islands and a deliberately varied skyline.
     const city=this.city=new THREE.Group();this.scene.add(city);
     for(let i=0;i<62;i++)for(const side of [-1,1]) {
-      const xx=side*(10+(i%3)*4),zz=-i*4.1+20,h=2+(Math.sin(i%24*27)+1)*5;
+      const xx=side*(12+(i%3)*4),zz=-i*4.1+20,h=2+(Math.sin(i%24*27)+1)*5;
       const c=[0x192749,0x243250,0x182544,0x253450][i%4];
       box(city,0x537c93,[xx,-.9,zz],[3.8,1,3.5]);
       box(city,c,[xx,h/2-1,zz],[2.8,h,2.7]);
@@ -380,6 +384,7 @@ export class WorldModel {
       merged.castShadow=true;merged.receiveShadow=true;city.add(merged);
     }
     }
+    this.route=new Route(this.scene,this.road,this.moving);
     this.squad=new SquadBatch(this.scene);
     this.mina=createHuman({captain:true});this.scene.add(this.mina);
     this.ring=new THREE.Mesh(new THREE.TorusGeometry(.55,.025,6,48),new THREE.MeshBasicMaterial({color:0xdac8ff}));this.ring.rotation.x=Math.PI/2;this.ring.position.y=.035;this.scene.add(this.ring);
@@ -405,7 +410,8 @@ export class WorldModel {
     this.camera.lookAt(0,0,mobile?-9:-12);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
   }
   screen(x,z,height=0) {
-    const p=new THREE.Vector3(x*WORLD_WIDTH,height,-z*DEPTH).project(this.camera);
+    const offset=routePoint(z*DEPTH,this.route.travel??0,this.route.stage??0);
+    const p=new THREE.Vector3(x*WORLD_WIDTH+offset.x,height+offset.y,-z*DEPTH).project(this.camera);
     return {x:(p.x*.5+.5)*this.width,y:(-.5*p.y+.5)*this.height,s:1/(1+z*.04)};
   }
   pointer(clientX) {
@@ -415,9 +421,12 @@ export class WorldModel {
     const theme=palettes[s.stage];
     const mobile=this.width/this.height<.8;
     const monster=s.objects.find(o=>o.type==='boss');
-    const intro=monster?.mode==='intro'?Math.sin(Math.PI*monster.timer/1.7):0;
+    const intro=!s.calm&&monster?.mode==='intro'?Math.sin(Math.PI*monster.timer/1.7):0;
     const damping=1-Math.exp(-8*Math.min(.1,Math.max(0,s.time-(this.lastTime??s.time))));
-    const fov=(mobile?52:43)+(monster?.z>18?s.stage+(s.sector>=3?2:0):0)-intro*6;
+    const bend=routePoint(25,s.distance*DEPTH,s.stage);
+    const action=!s.calm&&s.overdrive>0?3:0;
+    const lift=s.calm?0:(s.transition||0);
+    const fov=(mobile?52+Math.max(0,s.count-80)*.026:43)+action+(monster?.z>18?s.stage+(s.sector>=3?2:0):0)-intro*6;
     this.camera.fov+=(fov-this.camera.fov)*damping;this.camera.updateProjectionMatrix();
     const collapse=monster?.deathProgress||0;
     this.rubble.visible=collapse>0;
@@ -442,7 +451,8 @@ export class WorldModel {
       }
     });
     this.camera.position.x+=((mobile?0:1.4)+s.x*.8-this.camera.position.x)*damping;
-    this.camera.lookAt(s.x*.4,0,mobile?-9:-12);this.camera.rotateZ((s.lean||0)*-.014+Math.sin(s.time*86)*(s.shake||0)*.0009);this.camera.updateMatrixWorld();
+    this.camera.position.y+=((mobile?14.5:11.5)-intro*1.55-(action?1:0)+lift*10-this.camera.position.y)*damping;
+    this.camera.lookAt(s.x*.4+bend.x*.23+(s.calm?0:s.lean||0)*.32,bend.y*.09,mobile?-9:-12);if(!s.calm)this.camera.rotateZ((s.lean||0)*-.014+Math.sin(s.time*86)*(s.shake||0)*.0009);this.camera.updateMatrixWorld();
     if(this.stage!==s.stage) {this.stage=s.stage;this.scene.background.set(theme.sky);this.scene.fog.color.set(theme.sky);this.water.material.color.set(theme.water);this.road.material=this.deckMaterial||material(theme.road);this.sun.color.set(theme.sun);}
     if(s.endingTime!=null){
       const dawn=THREE.MathUtils.smoothstep(s.endingTime,0,6);
@@ -457,6 +467,7 @@ export class WorldModel {
     const follow=1-Math.exp(-7*dt);
     if(this.deck)this.deck.offset.y=travel/12;
     this.moving.position.z=travel%12;
+    this.route.update(travel,s.stage,theme.edge);
     this.city.position.z=travel%98.4;
     const desiredPace=s.victory?0:monster?.z<=18?Math.abs(s.lean||0):1+s.stage*.08;
     this.pace=(this.pace??desiredPace)+(desiredPace-(this.pace??desiredPace))*follow;
@@ -465,14 +476,17 @@ export class WorldModel {
     this.squad.update(s.members.slice(1),this.stride,s.x,s.recruitPulse,s.recruitFrom,lean,this.pace);
     this.mina.visible=s.count>0;
     this.mina.position.set(s.x*WORLD_WIDTH,.03,-(s.front+.95)*DEPTH);
-    this.mina.scale.setScalar(1.02);this.mina.userData.animate(this.stride*10,true,this.pace);this.mina.rotation.z=-lean*.24;
+    this.mina.scale.setScalar(1.09);this.mina.rotation.z=-lean*.24;
     this.victory=(this.victory||0)+((s.victory?1:0)-(this.victory||0))*follow;
     this.mina.rotation.y=this.victory*Math.PI-lean*.32;
-    this.mina.userData.arms[0].rotation.z=-2.65*this.victory;
-    this.mina.userData.head.children[10].scale.y=s.victory?.042:s.flash?.03:.012;
-    this.mina.userData.head.children[6].rotation.z=s.flash?-.45:s.overdrive?.38:0;
-    this.mina.userData.head.children[9].rotation.z=-this.mina.userData.head.children[6].rotation.z;
-    this.mina.children[2].material=material([0xb8a5e5,0xff8356,0x34efdb][s.skin||0]);
+    this.mina.userData.animate(this.stride*10,true,this.pace,{victory:this.victory,lean,skin:s.skin,time:s.time,overdrive:s.overdrive});
+    if(!this.mina.userData.bones){
+      this.mina.userData.arms[0].rotation.z=-2.65*this.victory;
+      this.mina.userData.head.children[10].scale.y=s.victory?.042:s.flash?.03:.012;
+      this.mina.userData.head.children[6].rotation.z=s.flash?-.45:s.overdrive?.38:0;
+      this.mina.userData.head.children[9].rotation.z=-this.mina.userData.head.children[6].rotation.z;
+      this.mina.children[2].material=material([0xb8a5e5,0xff8356,0x34efdb][s.skin||0]);
+    }
     this.ring.position.set(this.mina.position.x,.03,this.mina.position.z);this.ring.visible=this.mina.visible;
     this.recruitRing.visible=s.recruitPulse>0;
     this.recruitRing.position.set(s.x*WORLD_WIDTH,.04,-s.front*DEPTH*.5);this.recruitRing.scale.setScalar(1+(1-s.recruitPulse)*5);this.recruitRing.material.opacity=s.recruitPulse*.65;
@@ -489,7 +503,8 @@ export class WorldModel {
         this.scene.add(m);this.objectModels.set(o,m);
       }
       m.visible=!o.done&&o.z>-.5&&o.z<95&&(!(o.type==='enemy'||o.type==='boss')||o.hp>0||o.mode==='dying');
-      m.position.set((o.x||0)*WORLD_WIDTH,0,-o.z*DEPTH);
+      const offset=routePoint(o.z*DEPTH,travel,s.stage);
+      m.position.set((o.x||0)*WORLD_WIDTH+offset.x,0,-o.z*DEPTH);
       if(o.type==='gate'){
         m.visible=m.visible&&o.z<40;
         m.scale.y=1-THREE.MathUtils.smoothstep(o.z,33,40);
@@ -500,6 +515,7 @@ export class WorldModel {
       }
       else if(m.userData.animate){m.rotation.y=Math.PI;m.userData.animate(s.time*8);}
       if(o.type==='pickup'){m.rotation.y=s.time;m.position.y=.12+Math.sin(s.time*3)*.12;}
+      m.position.y+=offset.y;
     }
     this.warnings.forEach((warning,i)=>{
       warning.visible=!!s.attack?.lanes?.[i] || (s.attack?.lanes?.[i]===0);
@@ -510,9 +526,9 @@ export class WorldModel {
     if(this.weakLane.visible)this.weakLane.position.set(boss.weakLane*WORLD_WIDTH,.035,-5);
     this.beams.forEach((beam,i)=>{beam.visible=!!s.attack?.active&&['breath','nova','sweep'].includes(s.attack.kind)&&i<s.attack.lanes.length;if(beam.visible)beam.position.set(s.attack.lanes[i]*WORLD_WIDTH,.65,-5);});
     this.bulletBatch.count=Math.min(100,s.bullets.length);
-    for(let i=0;i<this.bulletBatch.count;i++){const b=s.bullets[i];this.temp.rotation.set(0,0,0);this.temp.position.set(b.x*WORLD_WIDTH,.9,-b.z*DEPTH);this.temp.scale.set(.045,.045,s.laser?1.35:.35);this.temp.updateMatrix();this.bulletBatch.setMatrixAt(i,this.temp.matrix);}this.bulletBatch.instanceMatrix.needsUpdate=true;
+    for(let i=0;i<this.bulletBatch.count;i++){const b=s.bullets[i];this.temp.rotation.set(0,0,0);const offset=routePoint(b.z*DEPTH,travel,s.stage);this.temp.position.set(b.x*WORLD_WIDTH+offset.x,.9+offset.y,-b.z*DEPTH);this.temp.scale.set(.045,.045,s.laser?1.35:.35);this.temp.updateMatrix();this.bulletBatch.setMatrixAt(i,this.temp.matrix);}this.bulletBatch.instanceMatrix.needsUpdate=true;
     this.particleBatch.count=Math.min(400,s.particles.length);
-    for(let i=0;i<this.particleBatch.count;i++){const p=s.particles[i];this.temp.position.set(p.x*WORLD_WIDTH,Math.max(.05,p.y/50),-p.z*DEPTH);this.temp.scale.setScalar(.055*Math.min(1,p.life*2));this.temp.rotation.set(p.life*4,p.life*3,0);this.temp.updateMatrix();this.particleBatch.setMatrixAt(i,this.temp.matrix);this.particleBatch.setColorAt(i,new THREE.Color(p.color));}this.particleBatch.instanceMatrix.needsUpdate=true;if(this.particleBatch.instanceColor)this.particleBatch.instanceColor.needsUpdate=true;
+    for(let i=0;i<this.particleBatch.count;i++){const p=s.particles[i];const offset=routePoint(p.z*DEPTH,travel,s.stage);this.temp.position.set(p.x*WORLD_WIDTH+offset.x,Math.max(.05,p.y/50)+offset.y,-p.z*DEPTH);this.temp.scale.setScalar(.055*Math.min(1,p.life*2));this.temp.rotation.set(p.life*4,p.life*3,0);this.temp.updateMatrix();this.particleBatch.setMatrixAt(i,this.temp.matrix);this.particleBatch.setColorAt(i,new THREE.Color(p.color));}this.particleBatch.instanceMatrix.needsUpdate=true;if(this.particleBatch.instanceColor)this.particleBatch.instanceColor.needsUpdate=true;
   }
 }
 
@@ -586,6 +602,9 @@ class MissionWorld {
     this.scene.add(lights);
     this.player=new THREE.Group();arena.add(this.player);
     this.mina=createHuman({captain:true});this.player.add(this.mina);
+    loadPilot().then(pilot=>{
+      this.player.remove(this.mina);this.mina=pilot;this.player.add(pilot);
+    }).catch(error=>console.warn('Arena fallback',error));
     this.guards=new SquadBatch(this.player,8);
     const fleet=reinforcements(new THREE.Group());
     this.car=fleet.find(f=>f.limit===100).group.children[0];
@@ -670,6 +689,9 @@ export function initialize3D() {
   const world=new WorldModel();document.querySelector('main').prepend(surface);
   const resize=()=>{world.resize(innerWidth,innerHeight);renderer.setSize(innerWidth,innerHeight);};resize();window.addEventListener('resize',resize);
   surface.addEventListener('webglcontextlost',e=>{e.preventDefault();window.crowd3D=null;surface.hidden=true;});
+  loadPilot().then(pilot=>{
+    world.scene.remove(world.mina);world.mina=pilot;world.scene.add(pilot);
+  }).catch(error=>console.warn('Mina fallback',error));
   let arena;
   const api={world,renderer,mission:(...args)=>(arena??=new MissionWorld()).render(renderer,...args),screen:(...args)=>world.screen(...args),pointer:x=>world.pointer(x),render:s=>{
     if(++frames===90){

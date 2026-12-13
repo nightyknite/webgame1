@@ -38,3 +38,30 @@ test('squad blends to idle and supports all reinforcements during boss combat',a
  w.update(s);assert.equal(w.pace,0);assert.ok(w.fleet.every(f=>f.group.visible));
  s.time+=.04;s.lean=1;w.update(s);assert.ok(w.pace>0);assert.ok(w.mina.rotation.z<0);
 });
+test('skinned pilot has weighted limbs and a moving hair chain',async()=>{
+ const {GLTFLoader}=await import('../vendor/gltf.js');
+ const {createPilot}=await import('../pilot.js');
+ const data=require('node:fs').readFileSync('assets/mina.glb');
+ const result=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+ const hero=createPilot(result.scene);
+ let blended=0;
+ hero.traverse(o=>{
+   if(o.isSkinnedMesh){
+     const w=o.geometry.getAttribute('skinWeight');
+     for(let i=0;i<w.count;i++)if(w.getY(i)>0)blended++;
+   }
+ });
+ assert.ok(blended>100);
+ const b=hero.userData.bones;
+ hero.userData.animate(1,true,1);
+ assert.ok(b.HipL.rotation.x>b.HipR.rotation.x);
+ assert.ok(b.Tip.rotation.x!==0);
+});
+test('curved route aligns gates with projection and stays flat near the player',async()=>{
+ const {WorldModel}=await modulePromise;
+ const w=new WorldModel({withSigns:false});w.resize(390,844);
+ const s=state();const gate={type:'gate',z:36};s.objects=[gate];w.update(s);
+ const p=w.objectModels.get(gate).position;
+ assert.ok(Math.abs(p.x)>0);assert.ok(p.y>0);
+ gate.z=7;w.update(s);assert.equal(Math.abs(p.x),0);assert.equal(p.y,0);
+});

@@ -637,3 +637,14 @@ body.in-mission :is(#hud,#navigator,#guide,#skill,#toast,footer){display:none}
 #perks button{display:block;width:100%;padding:14px;margin-top:10px;border-radius:10px;color:#bafff4;background:#244064}
 #perks button:hover{background:#386591}
 @media(max-width:760px),(max-height:550px){body.in-mission .brand{visibility:hidden}#mission>div{left:14px;top:12px;text-align:left;transform:none;font-size:13px}#missionStats{font-size:11px}#missionHint{bottom:0}}
+#preferences{display:grid;gap:14px;max-width:400px;margin:20px auto;color:#dcf9ff;text-align:left;font-size:14px}
+#preferences label{display:flex;align-items:center;gap:10px}
+#preferences input{accent-color:#7cfbd8}
+#preferences input[type=range]{min-width:50px;flex:1}
+#preferences output{width:45px;text-align:right}
+#pausePanel{max-height:92dvh;overflow:auto}
+@media(max-height:520px){#preferences{gap:6px;margin:10px auto}#pausePanel{padding:12px 24px}#pausePanel .eyebrow{display:none}}
+
+#returnWipe{position:absolute;inset:0;background:#061028;opacity:0;pointer-events:none;z-index:4}
+@media(max-width:760px){body.boss-fight #bossHud{top:178px}body.boss-fight #navigator{padding-left:66px}}
+@media(max-height:620px){body.boss-fight #bossHud{top:8px}}

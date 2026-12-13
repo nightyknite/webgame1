@@ -39,8 +39,53 @@ function tone(freq, length = .08, type = 'sine', volume = .035) {
   g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + length);
   o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + length);
 }
+let music,hitStop=0,shockwaves=[];
+const settings={sensitivity:100,music:55,voice:true,calm:!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
+try{
+  const saved=JSON.parse(localStorage.getItem('rush-controls'));
+  for(const key of Object.keys(settings)){
+    if(typeof saved?.[key]===typeof settings[key])settings[key]=saved[key];
+  }
+}catch{}
+for(const key of Object.keys(settings)){
+  const control=$(key),toggle=typeof settings[key]==='boolean';
+  if(toggle)control.checked=settings[key];
+  else {control.value=settings[key];$(key+'Value').textContent=settings[key]+'%';}
+  control.oninput=()=>{
+    settings[key]=toggle?control.checked:Number(control.value);
+    if(!toggle)$(key+'Value').textContent=control.value+'%';
+    try{localStorage.setItem('rush-controls',JSON.stringify(settings));}catch{}
+  };
+}
+const speech=window.speechSynthesis;
+function localVoice(){
+  return speech?.getVoices().find(v=>v.localService&&v.lang.startsWith('ja'));
+}
+function voiceStatus(){
+  $('voiceInfo').textContent=localVoice()?'日本語の端末音声':'日本語音声なし · 字幕のみ';
+}
+speech?.addEventListener?.('voiceschanged',voiceStatus);
+voiceStatus();
+function radio(line){
+  const voice=localVoice();
+  if(!voice||muted||!settings.voice||paused)return;
+  const phrase=new window.SpeechSynthesisUtterance(line);
+  phrase.voice=voice;phrase.lang='ja-JP';phrase.rate=1.09;phrase.volume=.72;
+  speech.cancel();speech.speak(phrase);
+}
+function soundtrack(){
+  if(!music)return;
+  const boss=objects.find(o=>o.type==='boss');
+  const track=mission?4+stage:boss?.mode?3:stage;
+  const volume=muted||paused||state!=='play'?0:settings.music/100;
+  music.update(track,volume);
+}
+function impact(px,z,color,duration){
+  shockwaves.push({px,z,color,life:.45});
+  if(!settings.calm)hitStop=Math.max(hitStop,duration);
+}
 function enableSound() {
-  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); if(window.RushScore)music??=new window.RushScore(audio); } catch {}
 }
 function label(txt, px, py, size, color = '#fff') {
   ctx.fillStyle = color; ctx.font = `900 ${size}px "Arial", sans-serif`; ctx.textAlign = 'center'; ctx.fillText(txt, px, py);
@@ -141,6 +186,7 @@ function recruit(n){
   return extra;
 }
 function kill(enemy){
+  impact(enemy.x,enemy.z,'#ffb471',combo>=3?.026:0);
   enemy.done=true;
   kills++;combo=chainTime>0?combo+1:1;chainTime=6;
   if(combo>=5)earn('chain');
@@ -184,6 +230,7 @@ function closeMission(){
   document.body.classList.remove('in-mission');
 }
 function enterMission(){
+  radio(['囲まれた！ みんな、私のそばに！','乗って！ ここからは車で行くよ！','接続完了。巨神、起動！'][stage]);
   missionPlayed=true;
   mission=new window.RushMission(stage,count);
   dragging=null;keys.clear();lean=0;
@@ -217,6 +264,7 @@ function updateMission(dt){
   }
   missionHud();
   if(e.done){
+    if(!settings.calm)$('returnWipe').animate?.([{opacity:1},{opacity:0}],{duration:340});
     const success=stage!==2||mission.points>=mission.goal;
     const bonus=[Math.floor(mission.points/4),mission.points*2,mission.points*3][stage];
     shield+=bonus;
@@ -230,6 +278,12 @@ function drawMission(){
   const m=mission,size=arenaSize(),r=size/2,cy=H*.53;
   ctx.clearRect(0,0,W,H);
   ctx.save();
+  if(window.crowd3D&&!settings.calm&&m.time< -1.86){
+    const t=(m.time+2.4)/.54;
+    ctx.restore();draw3D(t);
+    ctx.fillStyle='#061028';ctx.fillRect(0,0,W,H*.5*t);ctx.fillRect(0,H*(1-.5*t),W,H*.5*t);
+    return;
+  }
   const webgl=window.crowd3D?.mission;
   if(webgl)webgl(m,size,W,H);
   else {ctx.fillStyle='#0a122c';ctx.fillRect(0,0,W,H);}
@@ -297,13 +351,18 @@ function drawMission(){
     label(['包囲攻撃を回避 · 20 XP ごとに強化（最大3回）','赤ゲージ満タンで追手が接触','制限時間内にコアを8個破壊'][m.kind],W/2,cy+r+50,12,'#e0f5ff');
   }
   if(m.time<0){
+    const wipe=Math.max(0,(-m.time-1.32)/.54);
+    if(!settings.calm&&window.crowd3D){
+      ctx.fillStyle='#061028';ctx.fillRect(0,0,W,H*.5*wipe);ctx.fillRect(0,H*(1-.5*wipe),W,H*.5*wipe);
+    }
     ctx.fillStyle='#071430a8';ctx.fillRect(0,0,W,H);
     label(['SURVIVE','CHASE','TITAN'][m.kind],W/2,H*.49,Math.min(W*.13,80),accent);
     label(m.hint,W/2,H*.57,Math.min(18,W/26),'white');
+    label(['ミナ「囲まれた！ みんな、私のそばに！」','ミナ「乗って！ ここからは車で行くよ！」','ミナ「接続完了。巨神、起動！」'][m.kind],W/2,H*.65,Math.min(15,W/26),'#d8d2ff');
   }
 }
 function makeLevel() {
-  closeMission();missionPlayed=false;
+  closeMission();missionPlayed=false;hitStop=0;shockwaves=[];
   lean=0;dragging=null;keys.clear();target=x;
   hits=combo=chainTime=0;
   objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
@@ -335,6 +394,7 @@ function start() {
   if(mode==='rush'){count=150;weapon=4;shield=50;}
   x = target = 0; shot = 0; skillCharge=50;overdrive=0; recruitPulse = 0; recruitFrom = 12; state = 'play'; paused = false; shake = flash = 0;
   document.body.classList.add('playing'); $('result').hidden = true; $('upgrade').hidden = true;
+  if(mode!=='rush')radio('作戦開始。私についてきて！');
   $('pause').textContent = 'Ⅱ'; $('pausePanel').hidden = true; keys.clear(); makeLevel(); announce(routes[sector%6]); speak(mode==='rush'?'三連戦だよ！ 回避に集中して。':'私についてきて！ 光るゲートで仲間を増やそう。');
 }
 function updateHud() {
@@ -354,7 +414,7 @@ function updateHud() {
 }
 let endingTime = null;
 function showResult() {
-  endingTime=null;
+  speech?.cancel();endingTime=null;
   document.body.classList.remove('ending');
   $('ending').hidden=true;
   $('result').hidden=false;
@@ -368,6 +428,7 @@ function updateEnding(dt) {
   x*=Math.exp(-dt*3);
   const beat=Math.floor(endingTime/3);
   if(previous===0||Math.floor(previous/3)!==beat){
+    if(beat===2)radio(count===1?'みんなのこと、忘れないよ':'ただいま。みんなで帰ってきたよ');
     $('epilogue').textContent=['03  /  MIDNIGHT CORE','01  /  NEON HARBOR','CROWD RUSH  /  FIN'][beat];
     $('lastLine').textContent=[
       '街に、朝が戻ってきた。',
@@ -448,12 +509,14 @@ function damage(amount) {
 function pause() {
   if (state !== 'play') return;
   dragging=null;keys.clear();target=x;
+  if(!paused){speech?.cancel();music?.update(0,0);}
   paused = !paused; if(mission)missionHud(); $('pause').textContent = paused ? '▶' : 'Ⅱ'; $('pausePanel').hidden = !paused; updateHud();
 }
 $('start').onclick = ()=>{mode='story';entry=0;start();}; $('restart').onclick = start; $('pause').onclick = pause; $('resume').onclick = pause;
-$('sound').onclick = () => { enableSound(); muted = !muted; $('sound').textContent = muted ? '音 OFF' : '音 ON'; $('sound').setAttribute('aria-pressed', String(!muted)); };
+$('sound').onclick = () => { enableSound(); muted = !muted;if(muted){speech?.cancel();music?.update(0,0);} $('sound').textContent = muted ? '音 OFF' : '音 ON'; $('sound').setAttribute('aria-pressed', String(!muted)); };
 document.querySelectorAll('[data-upgrade]').forEach(el => el.onclick = () => chooseUpgrade(el.dataset.upgrade));
 addEventListener('keydown', e => {
+  if(e.target?.tagName==='INPUT')return;
   if(endingTime!==null&&['Escape',' ','Enter'].includes(e.key)){
     e.preventDefault();if(!e.repeat)showResult();return;
   }
@@ -488,13 +551,13 @@ canvas.addEventListener('pointermove', e => {
   if(!dragging||(e.pointerId!=null&&e.pointerId!==dragging.id))return;
   const dx=e.clientX-dragging.px;
   if(mission){
-    const sensitivity=(stage===2?2:2.7)/arenaSize();
+    const sensitivity=(stage===2?2:2.7*settings.sensitivity/100)/arenaSize();
     mission.move(dx*sensitivity,(e.clientY-dragging.py)*sensitivity);
     dragging.px=e.clientX;dragging.py=e.clientY;return;
   }
   if(dragging.touch&&!dragging.moved&&Math.abs(dx)<4)return;
   dragging.moved=true;
-  target=clampLane(dragging.touch?dragging.origin+dx/Math.min(W*.32,250):aimAt(e.clientX));
+  target=clampLane(dragging.touch?dragging.origin+dx*settings.sensitivity/100/Math.min(W*.32,250):aimAt(e.clientX));
   if(dragging.touch&&Math.abs(target)===.78){
     dragging.origin=target;dragging.px=e.clientX;
   }
@@ -532,6 +595,7 @@ function updateBoss(boss,dt) {
   if(!boss.mode) {
     const dps=(count*.13+2)*(1+(weapon-1)*.45)*boost*(1+tier()*.06)*fireRate/.23;
     boss.hp=boss.max=Math.max(boss.max,dps*15);
+    radio(['巨獣接近！ ハサミに注意！','上から来るよ！ 炎を避けて！','最後の敵だよ。目を狙って！'][stage]);
     boss.mode='intro';boss.timer=1.7;boss.phase=1;boss.round=0;boss.armor=2;boss.armorDamage=0;boss.weakLane=0;
     boss.species??=stage;attack=null;announce('');speak(['ハサミが来る！ 両端が赤なら中央へ！','炎の返しに注意！ 二撃目まで見て！','目が開いた！ 赤くないレーンへ！'][stage]);tone(90,.5,'sawtooth');
   }
@@ -578,11 +642,13 @@ function hitBoss(boss,bullet) {
   if(weak&&boss.armor>0) {
     boss.armorDamage+=amount;
     if(boss.armorDamage>=boss.max*.18) {
+      impact(boss.x,boss.z,'#6ffff1',.058);
       boss.armor--;boss.armorDamage=0;boss.timer=Math.min(4,boss.timer+.4);score+=200;skillCharge=Math.min(100,skillCharge+25);
       burst(boss.x,boss.z,'#9ca9c2',35);shake=6;announce(`装甲破壊！ 残り ${boss.armor}`);tone(170,.3,'sawtooth');
     }
   }
   if(boss.hp===0) {
+    impact(boss.x,boss.z,'#ffdf85',.09);
     slow=.8;boss.mode='dying';boss.timer=1.6;boss.deathProgress=0;attack=null;score+=1000;kills++;
     burst(boss.x,boss.z,'#c8ff84',80);announce('MONSTER DOWN');tone(130,.5,'sawtooth');
   }
@@ -591,6 +657,8 @@ function hitBoss(boss,bullet) {
 function update(dt) {
   if (paused) return;
   if(endingTime!==null){time+=dt;updateEnding(dt);return;}
+  if(hitStop>0){hitStop-=dt;return;}
+  shockwaves=shockwaves.filter(w=>(w.life-=dt)>0);
   if(slow>0){slow-=dt;dt*=.35;}
   chainTime=Math.max(0,chainTime-dt);
   time += dt; recruitPulse = Math.max(0, recruitPulse - dt);
@@ -605,7 +673,7 @@ function update(dt) {
   overdrive=Math.max(0,overdrive-dt);
   const axis=Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));
   const previous=x;
-  if(axis) target=x=clampLane(x+axis*dt*2.65);
+  if(axis) target=x=clampLane(x+axis*dt*2.65*settings.sensitivity/100);
   else x+=(target-x)*(1-Math.exp(-24*dt));
   const velocity=(x-previous)/Math.max(dt,.001);
   lean+=(Math.max(-1,Math.min(1,velocity/2.65))-lean)*(1-Math.exp(-15*dt));
@@ -868,13 +936,13 @@ function drawObject(o) {
     else { label(BOSS_NAMES[o.species??stage],p.x,p.y-215*p.s,16*p.s,'#e5b6ff'); }
   }
 }
-function draw3D() {
+function draw3D(transition=0) {
   const menu=state==='menu',n=menu?28:count;
   const visible=menu ? [{type:'gate',z:13,left:{n:20},right:{n:3,m:true}},{type:'enemy',z:29,x:.4,hp:60,max:60},{type:'pickup',z:5,x:-.6}] : objects;
   // Keep menu object identity stable; textures must not be rebuilt every frame.
   if(menu && !draw3D.preview) draw3D.preview=visible;
   const engine=window.crowd3D;
-  engine.render({endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
+  engine.render({transition,calm:settings.calm,endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
   ctx.clearRect(0,0,W,H);
   for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,26,f.color);}ctx.globalAlpha=1;
   const p=engine.screen(menu?0:x,0,0);
@@ -911,7 +979,7 @@ function atmosphere(){
 function draw() {
   if(mission){drawMission();return;}
   if(window.crowd3D){draw3D();atmosphere();return;}
-  ctx.save(); if (shake) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  ctx.save(); if (shake&&!settings.calm) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
   scenery();
   const visible = state === 'menu' ? [{ type: 'gate', z: 13, left: { n: 20 }, right: { n: 3, m: true } }, { type: 'enemy', z: 29, x: .4, hp: 60, max: 60 }, { type: 'pickup', z: 5, x: -.6 }] : objects;
   if(endingTime===null)[...visible].sort((a, b) => b.z - a.z).forEach(drawObject);
@@ -937,5 +1005,16 @@ function draw() {
   const vignette = ctx.createLinearGradient(0, 0, 0, H); vignette.addColorStop(0, '#090e2570'); vignette.addColorStop(.4, '#00000000'); vignette.addColorStop(1, '#050c2830'); ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
   if (flash) { ctx.fillStyle = `rgba(255,50,80,${flash})`; ctx.fillRect(0, 0, W, H); }
 }
-function frame(now) { const dt = Math.min(.04, (now - last) / 1000 || 0); last = now; update(dt); draw(); if(!window.crowd3D)atmosphere(); drawFireworks(); requestAnimationFrame(frame); }
+function effects(){
+  if(state!=='play'||mission||settings.calm)return;
+  ctx.save();
+  for(const w of shockwaves){
+    const p=window.crowd3D?.screen(w.px,w.z,1)??project(w.px,w.z,40);
+    const t=w.life/.45;
+    ctx.globalAlpha=t;ctx.strokeStyle=w.color;ctx.lineWidth=5*t;
+    ctx.beginPath();ctx.arc(p.x,p.y,(1-t*t)*Math.min(W,H)*.21*p.s,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.restore();
+}
+function frame(now) { const dt = Math.min(.04, (now - last) / 1000 || 0); last = now; update(dt); soundtrack(); draw(); effects(); if(!window.crowd3D)atmosphere(); drawFireworks(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);

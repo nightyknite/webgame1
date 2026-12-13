@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#10182e">
   <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
   <title>CROWD RUSH — Neon Offensive</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <main>
@@ -31,6 +31,7 @@
     <button id="start" class="primary">作戦を開始 <span>LET’S RUSH</span></button>
     <button id="ops">作戦マップ · 特別任務 · コレクション　↗</button><div class="instructions">ドラッグ / ← → / A D で移動 · 射撃はオート</div>
   </section>
+  <div id="returnWipe" aria-hidden="true"></div>
   <section id="mission" hidden>
     <div><strong id="missionTitle"></strong><span id="missionStats"></span></div>
     <p id="missionHint"></p>
@@ -55,11 +56,16 @@
       <button data-upgrade="squad"><span class="icon">◈</span><b>援軍とシールド</b><small>仲間 +35 / 防御 +25</small><span>人数と守りを固める</span></button>
     </div>
   </section>
-  <section id="pausePanel" class="panel" hidden><div class="eyebrow">TAKE A BREATHER</div><h2>一時停止中</h2><p>準備ができたら、続きを。</p><button id="resume" class="primary">作戦を再開 <span>RESUME</span></button></section>
+  <section id="pausePanel" class="panel" hidden><div class="eyebrow">TAKE A BREATHER</div><h2>一時停止中</h2><div id="preferences">
+    <label>移動感度 <input id="sensitivity" type="range" min="60" max="160" step="10" value="100"><output id="sensitivityValue">100%</output></label>
+    <label>BGM <input id="music" type="range" min="0" max="100" step="5" value="55"><output id="musicValue">55%</output></label>
+    <label>ミナの音声 <input id="voice" type="checkbox" checked><small id="voiceInfo">日本語の端末音声</small></label>
+    <label>カメラの揺れを軽減 <input id="calm" type="checkbox"></label>
+  </div><button id="resume" class="primary">作戦を再開 <span>RESUME</span></button></section>
   <aside id="navigator"><img src="assets/mina.webp" alt=""><div><small>CAPTAIN MINA</small><p id="minaLine" aria-live="polite">私についてきて！ 一緒に突破しよう。</p></div></aside>
   <button id="skill" disabled><span>ミナの援護</span><strong id="skillValue">50%</strong><small>OVERDRIVE</small></button>
   <div id="guide">左右に移動してゲートを選択 · 射撃はオート</div>
-  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 13</span><span>MOVE SMART. GROW STRONG.</span></footer>
+  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 17</span><span>MOVE SMART. GROW STRONG.</span></footer>
 <dialog id="base">
 <button id="closeBase" aria-label="閉じる">×</button>
 <div class="eyebrow">MISSION CONTROL</div><h2>作戦マップ</h2>
@@ -72,8 +78,9 @@
 </dialog>
 <div id="cut" hidden><img src="assets/mina.webp" alt="">MINA / OVERDRIVE</div>
 </main>
-<script src="missions.js?v=13"></script>
-<script src="game.js?v=13"></script>
-<script type="module" src="renderer3d.js?v=13"></script>
+<script src="score.js?v=17"></script>
+<script src="missions.js?v=17"></script>
+<script src="game.js?v=17"></script>
+<script type="module" src="renderer3d.js?v=17"></script>
 </body>
 </html>
