@@ -77,3 +77,39 @@ test('crowd detail switches with hysteresis and retains all runners',async()=>{
  w.update(state(90));assert.equal(geometryCost(),compact);
  w.update(state(12));assert.equal(geometryCost(),full);
 });
+
+test('Mina retains exported fabric and skin colors, coordinated outfits and moving ribbons',async()=>{
+ const {GLTFLoader}=await import('../vendor/gltf.js');
+ const {createPilot}=await import('../pilot.js');
+ const data=require('node:fs').readFileSync('assets/mina.glb');
+ const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+ const mats={};
+ scene.traverse(o=>{if(o.isSkinnedMesh)mats[o.material.name]=o.material;});
+ assert.ok(mats.ink.color.r<mats.snow.color.r*.2);
+ assert.ok(mats.skin.color.r>mats.skin.color.b);
+ const {animate,bones}=createPilot(scene).userData;
+ const hair=[],coats=[],trim=[];
+ for(let skin=0;skin<3;skin++){
+   animate(1,true,1,{skin,time:1});
+   hair.push(mats.lilac.color.getHex());coats.push(mats.violet.color.getHex());trim.push(mats.mint.color.getHex());
+ }
+ for(const palette of [hair,coats,trim])assert.equal(new Set(palette).size,3);
+ const before=[bones.RibbonL.rotation.x,bones.RibbonR.rotation.x];
+ animate(2,true,0);
+ assert.notEqual(before[0],bones.RibbonL.rotation.x);
+ assert.notEqual(before[1],bones.RibbonR.rotation.x);
+ assert.equal(mats.lilac.color.getHex(),hair[0]);
+});
+
+test('dragon jaw opens on windup and abyss pupil tracks independently',async()=>{
+ const {createMonster}=await modulePromise;
+ const dragon=createMonster(1).userData,eye=createMonster(2).userData;
+ dragon.animate(1,{mode:'windup',timer:1.6});
+ const angle=dragon.lowerJaw.rotation.x;
+ dragon.animate(1,{mode:'windup',timer:.05});
+ assert.ok(dragon.lowerJaw.rotation.x>angle+.3);
+ eye.animate(1,{mode:'exposed'});
+ const x=eye.pupil.position.x;
+ eye.animate(2,{mode:'exposed'});
+ assert.notEqual(eye.pupil.position.x,x);
+});
