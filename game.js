@@ -17,7 +17,7 @@ const keys = new Set(), END = 155, MAX_SQUAD = 250;
 let recruitPulse = 0, recruitFrom = 12, gateEchoes = [];
 let skillCharge = 50, overdrive = 0;
 try { best = Number(localStorage.getItem('crowdrush-best')) || 0; } catch {}
-$('best').textContent = best.toLocaleString();
+$('menuBest').textContent = $('best').textContent = best.toLocaleString();
 function resize() {
   W = innerWidth; H = innerHeight; scale = Math.min(W * .46, 420);
   const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -133,6 +133,7 @@ const routes = [...themes.map(t=>t.name),'RAIN DISTRICT','SOLAR FOUNDRY','ECLIPS
 const units = ['軽装部隊','重装隊','ドローン','装甲車','大型メカ','航空隊','全軍覚醒'];
 const tier = () => [30,60,100,150,200,250].filter(n=>count>=n).length;
 let laser=false,dailyDate=0;
+let peakCount=0,bestCombo=0,evades=0;
 let mode='story', entry=0, sector=0, seed=0, combo=0, chainTime=0, shots=0, boost=1, hits=0, slow=0;
 let book={};
 try {book=JSON.parse(localStorage.getItem('rush10'))||{};}catch{}
@@ -183,12 +184,14 @@ function gatePair(i){
 function recruit(n){
   const extra=Math.max(0,n-MAX_SQUAD);
   count=Math.max(0,Math.min(MAX_SQUAD,n));shield+=extra;
+  peakCount=Math.max(peakCount,count);
   return extra;
 }
 function kill(enemy){
   impact(enemy.x,enemy.z,'#ffb471',combo>=3?.026:0);
   enemy.done=true;
   kills++;combo=chainTime>0?combo+1:1;chainTime=6;
+  bestCombo=Math.max(combo,bestCombo);
   if(combo>=5)earn('chain');
   score+=150*Math.min(combo,5);skillCharge=Math.min(100,skillCharge+10);
   burst(enemy.x,enemy.z,'#ff9452',40);tone(100,.2,'sawtooth');shake=4;
@@ -199,12 +202,23 @@ function kill(enemy){
     if(other.hp<=0)kill(other);
   }
 }
+function gateCount(g){
+  return g.heal?MAX_SQUAD:g.m?count*g.n:count+g.n;
+}
+function gatePreview(g){
+  const next=gateCount(g);
+  if(next<=0)return '全滅';
+  if(g.guard)return '盾 '+(shield+g.guard);
+  if(g.power)return 'LV.'+(weapon+g.power);
+  if(g.buff&&g.n===0)return '火力 ×'+(Math.min(5,boost*(1+g.buff))*(1+tier()*.06)).toFixed(2);
+  return next>MAX_SQUAD?'250人 盾+'+(next-MAX_SQUAD):next+'人';
+}
 function applyGate(o) {
   if (o.done) return;
   o.done = true;
   const selected = x < 0 ? o.left : o.right, before = count;
   const oldTier=tier();
-  const extra=recruit(selected.heal?250:selected.m?count*selected.n:count+selected.n);
+  const extra=recruit(gateCount(selected));
   shield+=selected.guard||0;
   if(selected.power){weapon+=selected.power;if(selected.power===1){earn('LASER');laser=true;}else earn('NOVA');}
   boost=Math.min(5,boost*(1+(selected.buff||0)));
@@ -390,6 +404,7 @@ function start() {
   dailyDate=day();
   seed=mode==='daily'?dailyDate:Math.floor(Math.random()*4294967296);
   sector=mode==='daily'?seed%6:entry;stage=sector%3;
+  peakCount=bestCombo=evades=0;
   boost=1;shots=slow=0;laser=false;
   if(mode==='rush'){count=150;weapon=4;shield=50;}
   x = target = 0; shot = 0; skillCharge=50;overdrive=0; recruitPulse = 0; recruitFrom = 12; state = 'play'; paused = false; shake = flash = 0;
@@ -397,19 +412,25 @@ function start() {
   if(mode!=='rush')radio('作戦開始。私についてきて！');
   $('pause').textContent = 'Ⅱ'; $('pausePanel').hidden = true; keys.clear(); makeLevel(); announce(routes[sector%6]); speak(mode==='rush'?'三連戦だよ！ 回避に集中して。':'私についてきて！ 光るゲートで仲間を増やそう。');
 }
+function setLabel(id,value){
+  const el=$(id);
+  if(el.textContent!==String(value))el.textContent=value;
+}
 function updateHud() {
+  peakCount=Math.max(peakCount,count);
   earn(weapon>2?'PLASMA':weapon>1?'BLASTER':'RIFLE');
   if(count>=100)earn('century');
   if(count>=250)earn('crown');
   $('cut').hidden=overdrive<3.25;
-  $('guide').textContent=units[tier()]+' · 火力 ×'+(boost*(1+tier()*.06)).toFixed(2)+(chainTime>0?' · '+combo+' HIT':'');
-  $('count').textContent = count; $('weapon').textContent = `LV.${weapon} ${laser?'LASER':weapon > 2 ? 'PLASMA' : weapon > 1 ? 'BLASTER' : 'RIFLE'}`;
-  $('shield').textContent = shield ? `SHIELD ${shield}` : 'AUTO FIRE';
+  setLabel('guide',units[tier()]+' · 火力 ×'+(boost*(1+tier()*.06)).toFixed(2)+(chainTime>0?' · '+combo+' HIT':''));
+  setLabel('count',count); setLabel('weapon',`LV.${weapon} ${laser?'LASER':weapon > 2 ? 'PLASMA' : weapon > 1 ? 'BLASTER' : 'RIFLE'}`);
+  setLabel('shield',shield ? `SHIELD ${shield}` : 'AUTO FIRE');
   $('progress').style.width = Math.min(100, distance / (END - 17) * 100) + '%';
-  $('score').textContent = score.toLocaleString();
+  setLabel('score',score.toLocaleString());
   $('count').style.color = recruitPulse > 0 ? '#d9ff9e' : '#a8f0ff';
-  $('skill').disabled = skillCharge < 100 || state !== 'play' || paused || overdrive > 0;
-  $('skillValue').textContent = overdrive > 0 ? `${overdrive.toFixed(1)}s` : skillCharge >=100 ? 'READY · E' : `${skillCharge}%`;
+  const unavailable=skillCharge < 100 || state !== 'play' || paused || overdrive > 0;
+  if($('skill').disabled!==unavailable)$('skill').disabled=unavailable;
+  setLabel('skillValue',overdrive > 0 ? `${overdrive.toFixed(1)}s` : skillCharge >=100 ? 'READY · E' : `${skillCharge}%`);
   $('skill').style.setProperty('--charge',`${skillCharge}%`);
 }
 let endingTime = null;
@@ -467,6 +488,9 @@ function finish(win) {
   $('best').textContent = best.toLocaleString(); $('result').hidden = false;
   $('resultLabel').textContent = win ? $('resultLabel').textContent : 'SQUAD LOST';
   $('resultTitle').textContent = win ? (['daily','single'].includes(mode)?'作戦成功！':'完全制覇！') : 'もう一度、突破しよう。';
+  $('peakCount').textContent=peakCount+'人';
+  $('bestCombo').textContent=bestCombo+' HIT';
+  $('evades').textContent=evades+'回';
   $('resultText').innerHTML = `<strong class="finalscore">${total.toLocaleString()}</strong><br>SECTOR ${sector+1} · 残り ${count}人 · 撃破 ${kills}体`;
   if(win&&(mode==='story'||mode==='rush')){
     $('result').hidden=true;$('ending').hidden=false;
@@ -504,7 +528,7 @@ function damage(amount) {
   hits++;chainTime=0;
   const absorbed = Math.min(shield, amount); shield -= absorbed; count = Math.max(0, count - (amount - absorbed));
   flash = .18; shake = 9; burst(x, 0, '#ff7189', 25); tone(85, .16, 'sawtooth');
-  floating(`−${amount - absorbed}`, x, 0, '#ff8e9d'); if (!count) finish(false);
+  floating(absorbed===amount?'盾 −'+absorbed:`−${amount - absorbed}人`, x, 0, absorbed===amount?'#91f8ff':'#ff8e9d'); if (!count) finish(false);
 }
 function pause() {
   if (state !== 'play') return;
@@ -520,9 +544,14 @@ addEventListener('keydown', e => {
   if(endingTime!==null&&['Escape',' ','Enter'].includes(e.key)){
     e.preventDefault();if(!e.repeat)showResult();return;
   }
-  if(mission&&['1','2','3'].includes(e.key)&&!e.repeat)selectPerk(Number(e.key)-1);
-  if(mission&&['arrowup','arrowdown','w','s'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase());}
+  if(['1','2','3'].includes(e.key)&&!e.repeat){
+    const index=Number(e.key)-1;
+    if(mission)selectPerk(index);
+    else selectLane(index);
+  }
+  if(!paused&&mission&&['arrowup','arrowdown','w','s'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase());}
   if(e.key.toLowerCase()==='e'&&!e.repeat) activateSkill();
+  if(state!=='play'||(paused&&e.key!==' '))return;
   if (['ArrowLeft', 'ArrowRight', ' ', 'a', 'd', 'A', 'D'].includes(e.key)) { e.preventDefault(); keys.add(e.key.toLowerCase()); if (e.key === ' ' && !e.repeat) pause(); }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
@@ -582,14 +611,62 @@ function bossPattern(boss) {
   else { const safe=BOSS_LANES[(boss.round+1)%3]; lanes=BOSS_LANES.filter(l=>l!==safe); }
   return {kind,lanes,width:.30,timer:boss.phase===3?.95:boss.phase===2?1.15:1.4,total:boss.phase===3?.95:boss.phase===2?1.15:1.4};
 }
+const ATTACK_NAMES={slam:'クラッシュクロー',pincer:'ツインクラッシャー',breath:'灼熱ブレス',sweep:'テイルスイープ',nova:'ヴォイドノヴァ'};
+function selectLane(i){
+  if(state!=='play'||paused||$('bossHud').hidden||mission)return;
+  dragging=null;
+  target=BOSS_LANES[i];
+}
+BOSS_LANES.forEach((_,i)=>$('lane'+i).onclick=()=>selectLane(i));
+
+// The current lane drives both feedback and collision, including at lane seams.
 function updateBossHud(boss) {
-  $('bossHud').hidden=false; document.body.classList.add('boss-fight');
-  $('bossName').textContent=BOSS_NAMES[boss.species??stage];
-  $('bossPhase').textContent=`PHASE ${boss.phase} · 装甲 ${boss.armor}/2`;
-  $('bossHealth').style.width=Math.max(0,boss.hp/boss.max*100)+'%';
-  const exposed=boss.mode==='exposed';
-  $('bossHint').textContent=boss.mode==='dying'?'撃破！':exposed?`緑のレーンに移動してコアを狙え · ${boss.timer.toFixed(1)}秒`:boss.mode==='windup'?'赤い攻撃範囲から退避！':boss.mode==='intro'?'巨大モンスター出現':'次の攻撃に備えよう';
-  $('bossHud').dataset.mode=boss.mode;
+  if($('bossHud').hidden){
+    $('bossHud').hidden=false;
+    document.body.classList.add('boss-fight');
+  }
+  const pct=Math.max(0,boss.hp/boss.max*100);
+  const exposed=boss.mode==='exposed',wind=boss.mode==='windup',strike=boss.mode==='strike';
+  const here=nearestLane(x);
+  const danger=wind&&attack?.lanes.includes(here);
+  setLabel('bossName',BOSS_NAMES[boss.species??stage]);
+  setLabel('bossPhase',`P${boss.phase}　装甲 ${boss.armor}/2`);
+  setLabel('bossSquad',`${count}人　盾 ${shield}`);
+  setLabel('hpPct',Math.ceil(pct)+'%');
+  $('bossHealth').style.width=pct+'%';
+  const name=attack?.followup?'返しの薙ぎ払い':ATTACK_NAMES[attack?.kind]||'攻撃予告';
+  const locked=exposed&&here===boss.weakLane;
+  const hint={
+    intro:'レーンを選んで回避　/　移動キー・1〜3でも操作',
+    windup:danger?(boss.timer<=.3?'今だ！　直前回避':'危険！　安全なレーンへ移動'):'安全圏　そのまま回避',
+    strike:boss.perfect?'コア攻撃 ×1.5　/　援護 +25':boss.dodgeText,
+    exposed:locked?'コアを捕捉！ 弱点に命中':'◆ コアのレーンに移動して反撃',
+    cooldown:'残り0.3秒で回避すると反撃が1.5倍',dying:'撃破！'
+  };
+  setLabel('bossHint',hint[boss.mode]||'');
+  setLabel('callout',wind?name:strike?boss.dodgeText:exposed?(boss.perfect?'反撃強化 ×1.5':'コア開放'):boss.mode==='dying'?'制圧完了':'レーン選択');
+  setLabel('clock',wind||exposed?boss.timer.toFixed(1)+' 秒':'');
+  const percent=wind?boss.timer/(attack?.total||1.4):exposed?boss.timer/(boss.windowLength||3.4):0;
+  $('windowBar').style.width=Math.min(100,100*percent)+'%';
+  const bonus=wind&&boss.timer<=.3&&danger;
+  if($('lanes').dataset.bonus!==String(bonus))$('lanes').dataset.bonus=String(bonus);
+  if(wind)$('lanes').style.setProperty('--lastMoment',(30/(attack.total||1.4))+'%');
+  const alert=wind?(danger?'danger':'safe'):boss.mode;
+  if($('lanes').dataset.mode!==alert)$('lanes').dataset.mode=alert;
+  if($('bossHud').dataset.mode!==alert)$('bossHud').dataset.mode=alert;
+  for(let i=0;i<3;i++){
+    const lane=BOSS_LANES[i],el=$('lane'+i);
+    const mark=wind?(attack?.lanes.includes(lane)?'danger':'safe'):exposed&&lane===boss.weakLane?'core':'neutral';
+    if(el.dataset.mark!==mark){
+      el.dataset.mark=mark;
+      el.setAttribute('aria-label',['左','中央','右'][i]+'レーン'+({danger:' 危険',safe:' 安全',core:' コア',neutral:''}[mark]));
+    }
+    const active=here===lane;
+    if(el.dataset.active!==String(active)){
+      el.dataset.active=String(active);el.setAttribute('aria-pressed',String(active));
+    }
+    setLabel('mark'+i,{danger:'× 危険',safe:'○ 安全',core:'◆ コア',neutral:active?'現在地':'移動'}[mark]);
+  }
 }
 function updateBoss(boss,dt) {
   if(!boss.mode) {
@@ -606,14 +683,24 @@ function updateBoss(boss,dt) {
     boss.deathProgress=1-boss.timer/1.6;
     if(boss.timer===0) {clearStage();return;}
   } else if(boss.mode==='windup') {
+    const danger=attack.lanes.includes(nearestLane(x));
+    if(danger)attack.lastDanger=boss.timer;
     attack.timer=boss.timer;
     if(boss.timer===0) {
       boss.mode='strike';boss.timer=.55;attack.active=true;
-      const hit=attack.lanes.some(l=>Math.abs(x-l)<attack.width);
+      const hit=danger;
+      const perfect=!hit&&attack.lastDanger!=null&&attack.lastDanger<=.30;
+      boss.perfect=attack.followup?(boss.perfect||perfect)&&!hit:perfect;
+      boss.dodgeText=hit?(shield>=18+stage*6+(boss.phase-1)*3?'シールド防御':'被弾！'):perfect?'直前回避！  +300':'回避成功';
       for(const lane of attack.lanes)burst(lane,formation().front,'#ff7b51',20);
       shake=10;tone(75,.25,'sawtooth');
       if(hit)damage(18+stage*6+(boss.phase-1)*3);
-      else {skillCharge=Math.min(100,skillCharge+10);floating('DODGE +10',x,0,'#9cffe7');}
+      else {
+        if(perfect){
+          evades++;score+=300;tone(1150,.25,'sine');burst(x,formation().front,'#7bfff0',36);
+        }
+        skillCharge=Math.min(100,skillCharge+(perfect?25:10));
+      }
       if(state!=='play')return;
     }
   } else if(boss.mode==='strike'&&boss.timer===0) {
@@ -622,28 +709,27 @@ function updateBoss(boss,dt) {
       attack={kind:'sweep',lanes:[safe],width:.3,timer:.95,total:.95,followup:true};
       boss.mode='windup';boss.timer=.95;announce('返しの薙ぎ払い！ もう一度回避！');updateBossHud(boss);return;
     }
-    attack=null;boss.mode='exposed';boss.timer=3.4;boss.weakLane=BOSS_LANES[boss.round%3];
+    attack=null;boss.mode='exposed';boss.windowLength=boss.timer=3.4;boss.weakLane=BOSS_LANES[boss.round%3];
     speak('コアが開いた！ 緑のレーンから一斉射撃！');announce('CORE EXPOSED · 弱点を狙え');
   } else if(boss.mode==='exposed'&&boss.timer===0) {
     boss.mode='cooldown';boss.timer=.75;boss.round++;
   } else if((boss.mode==='intro'||boss.mode==='cooldown')&&boss.timer===0) {
     attack=bossPattern(boss);boss.mode='windup';boss.timer=attack.total;
-    const names={slam:'クラッシュクロー',pincer:'ツイン・クラッシャー',breath:'灼熱ブレス',sweep:'テイルスイープ',nova:'ヴォイド・ノヴァ'};
-    boss.action=attack.kind;announce(names[attack.kind]);
+    boss.action=attack.kind;boss.perfect=false;
   }
   updateBossHud(boss);
 }
 function hitBoss(boss,bullet) {
   if(!boss.mode||boss.mode==='intro'||boss.mode==='dying')return;
-  const weak=boss.mode==='exposed'&&Math.abs(bullet.originX-boss.weakLane)<.28;
-  const amount=bullet.damage*(weak?2.6:boss.mode==='exposed'?.3:.12);
+  const weak=boss.mode==='exposed'&&nearestLane(bullet.originX)===boss.weakLane;
+  const amount=bullet.damage*(weak?2.6*(boss.perfect?1.5:1):boss.mode==='exposed'?.3:.12);
   boss.hp=Math.max(0,boss.hp-amount);boss.hit=.08;
   burst(boss.x+ (weak?boss.weakLane*.4:0),boss.z,weak?'#aaff8b':'#8bc1d4',weak?4:1);
   if(weak&&boss.armor>0) {
     boss.armorDamage+=amount;
     if(boss.armorDamage>=boss.max*.18) {
       impact(boss.x,boss.z,'#6ffff1',.058);
-      boss.armor--;boss.armorDamage=0;boss.timer=Math.min(4,boss.timer+.4);score+=200;skillCharge=Math.min(100,skillCharge+25);
+      boss.armor--;boss.armorDamage=0;boss.timer=Math.min(4,boss.timer+.4);boss.windowLength=Math.max(boss.windowLength||3.4,boss.timer);score+=200;skillCharge=Math.min(100,skillCharge+25);
       burst(boss.x,boss.z,'#9ca9c2',35);shake=6;announce(`装甲破壊！ 残り ${boss.armor}`);tone(170,.3,'sawtooth');
     }
   }
@@ -652,7 +738,7 @@ function hitBoss(boss,bullet) {
     slow=.8;boss.mode='dying';boss.timer=1.6;boss.deathProgress=0;attack=null;score+=1000;kills++;
     burst(boss.x,boss.z,'#c8ff84',80);announce('MONSTER DOWN');tone(130,.5,'sawtooth');
   }
-  updateBossHud(boss);
+  if(boss.hp===0)updateBossHud(boss);
 }
 function update(dt) {
   if (paused) return;
@@ -705,7 +791,7 @@ function update(dt) {
   }
   shot -= dt;
   if (shot <= 0) {
-    shot = .23 / (fireRate*(overdrive>0?1.8:1));
+    shot = Math.max(-dt,shot)+.23 / (fireRate*(overdrive>0?1.8:1));
     const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < 32 && (o.type !== 'boss' || (o.mode && !['intro','dying'].includes(o.mode)))).sort((a, b) => a.z - b.z)[0];
     if (enemy) {
       const critical=++shots%7===0;
@@ -944,8 +1030,10 @@ function draw3D(transition=0) {
   const engine=window.crowd3D;
   engine.render({transition,calm:settings.calm,endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
   ctx.clearRect(0,0,W,H);
-  for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,26,f.color);}ctx.globalAlpha=1;
-  const p=engine.screen(menu?0:x,0,0);
+  if(menu)return;
+  for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,Math.min(22,W*.045),f.color);}ctx.globalAlpha=1;
+  if(endingTime!==null)return;
+  const p=engine.screen(x,0,0);
   ctx.fillStyle='#132d45dd';ctx.beginPath();ctx.roundRect(p.x-36,p.y+18,72,32,16);ctx.fill();label(String(n),p.x,p.y+41,22,'#ddffff');
   if(flash){ctx.fillStyle=`rgba(255,70,90,${flash})`;ctx.fillRect(0,0,W,H);}
 }
@@ -997,13 +1085,55 @@ function draw() {
   }
   if (shield && state === 'play') { const p = project(x, 0); ctx.strokeStyle = '#a6ffb0aa'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(p.x, p.y - 25, scale * .28, 50, 0, 0, 7); ctx.stroke(); }
   const p = project(state === 'menu' ? .1 : x, -.8);
-  ctx.fillStyle = '#102438dd'; ctx.beginPath(); ctx.roundRect(p.x - 30, p.y + 10, 60, 30, 15); ctx.fill(); label(state === 'menu' ? '28' : String(count), p.x, p.y + 32, 21, '#b5f5ff');
+  if(state!=='menu'&&endingTime===null){ctx.fillStyle = '#102438dd'; ctx.beginPath(); ctx.roundRect(p.x - 30, p.y + 10, 60, 30, 15); ctx.fill(); label(state === 'menu' ? '28' : String(count), p.x, p.y + 32, 21, '#b5f5ff');}
   for (const part of particles) { const p = project(part.x, part.z, part.y); ctx.globalAlpha = Math.min(1, part.life * 2); ctx.fillStyle = part.color; ctx.fillRect(p.x, p.y, 4 * p.s, 4 * p.s); }
   ctx.globalAlpha = 1;
   for (const f of floats) { const p = project(f.x, f.z, 80 + (1 - f.life) * 70); ctx.globalAlpha = f.life; label(f.text, p.x, p.y, 30, f.color); } ctx.globalAlpha = 1;
   ctx.restore();
   const vignette = ctx.createLinearGradient(0, 0, 0, H); vignette.addColorStop(0, '#090e2570'); vignette.addColorStop(.4, '#00000000'); vignette.addColorStop(1, '#050c2830'); ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
   if (flash) { ctx.fillStyle = `rgba(255,50,80,${flash})`; ctx.fillRect(0, 0, W, H); }
+}
+function tacticalOverlay(){
+  if(state!=='play'||mission)return;
+  const engine=window.crowd3D;
+  const point=(px,z,h=0)=>engine?engine.screen(px,z,h):project(px,z,h*46);
+  const boss=objects.find(o=>o.type==='boss');
+  ctx.save();
+  if(!boss?.mode){
+    const gate=objects.find(o=>o.type==='gate'&&!o.done);
+    if(gate&&gate.z-formation().front<15){
+      for(const side of [-1,1]){
+        const option=side<0?gate.left:gate.right;
+        const selected=(x<0?-1:1)===side;
+        const p=point(side*.5,gate.z,2.65);
+        const text=gatePreview(option);
+        const w=Math.max(64,text.length*9+26);
+        const px=Math.max(w/2+4,Math.min(W-w/2-4,p.x));
+        const color=gateCount(option)<=0?'#ff9caa':selected?'#c2ff89':'#d8efff';
+        ctx.fillStyle=selected?color:'#071528f5';
+        ctx.beginPath();ctx.roundRect(px-w/2,p.y-25,w,23,8);ctx.fill();
+        label((selected&&gateCount(option)>0?'✓ ':'')+text,px,p.y-9,13,selected?'#092032':color);
+      }
+    }
+  }else if(attack||boss.mode==='exposed'){
+    const lanes=attack?attack.lanes:[boss.weakLane];
+    const color=attack?'#ff627a':'#adff7c';
+    const phase=settings.calm?0:time*3%1;
+    for(const lane of lanes){
+      const near=-1,far=13;
+      for(const side of [-1,1]){
+        const edge=lane+side*.295;
+        line(point(edge,near),point(edge,far),color+'d0',2);
+      }
+      for(let i=0;i<4;i++){
+        const z=1+i*3+(attack?1-phase:phase)*2.6;
+        const left=point(lane-.17,z),right=point(lane+.17,z);
+        const center=point(lane,z+(attack?-.7:.7));
+        line(left,center,color+'a8',3);line(right,center,color+'a8',3);
+      }
+    }
+  }
+  ctx.restore();
 }
 function effects(){
   if(state!=='play'||mission||settings.calm)return;
@@ -1016,5 +1146,17 @@ function effects(){
   }
   ctx.restore();
 }
-function frame(now) { const dt = Math.min(.04, (now - last) / 1000 || 0); last = now; update(dt); soundtrack(); draw(); effects(); if(!window.crowd3D)atmosphere(); drawFireworks(); requestAnimationFrame(frame); }
+function frame(now) {
+  const dt=last?Math.min(.1,(now-last)/1000):0;
+  last=now;
+  const steps=Math.max(1,Math.ceil(dt/.025));
+  for(let i=0;i<steps;i++)update(dt/steps);
+  soundtrack();
+  draw();
+  tacticalOverlay();
+  effects();
+  if(!window.crowd3D)atmosphere();
+  drawFireworks();
+  requestAnimationFrame(frame);
+}
 requestAnimationFrame(frame);

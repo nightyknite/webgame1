@@ -200,3 +200,47 @@ test('rescue, collision, and locking onto eight cores affect the run',()=>{
  g.run('stage=2;enterMission();mission.time=0;for(let i=0;i<500&&mission;i++){update(.02);const u=mission?.units[0];if(u){mission.tx=u.x;mission.ty=u.y;}}');
  assert.equal(g.run('mission'),null);assert.equal(g.run('shield'),24);
 });
+
+test('gate previews show resulting headcount, lethal choices and excess shield',()=>{
+ const g=boot();g.run('start()');
+ assert.equal(g.run('gatePreview({n:2,m:true})'),'24人');
+ assert.equal(g.run('gatePreview({n:-20,buff:1})'),'全滅');
+ assert.equal(g.run('count=240;gatePreview({n:25})'),'250人 盾+15');
+ g.run('x=-.5;applyGate({left:{n:25}});damage(20);finish(false)');
+ assert.equal(g.elements.peakCount.textContent,'250人');
+});
+
+test('a late dodge rewards the next weak point window once, then expires',()=>{
+ const g=boot();
+ g.run("mode='rush';start();const b=objects[0];updateBoss(b,.02);updateBoss(b,1.8);updateBoss(b,1.16)");
+ assert.equal(g.elements.mark1.textContent,'× 危険');
+ assert.equal(g.elements.lanes.dataset.bonus,'true');
+ g.handlers.keydown({key:'3'});
+ g.run('for(let i=0;i<13;i++)update(.02)');
+ assert.equal(g.run('evades'),1);
+ assert.equal(g.run('score'),300);
+ assert.equal(g.run('skillCharge'),75);
+ g.run('updateBoss(b,.56);b.hp=b.max;hitBoss(b,{originX:b.weakLane,damage:10})');
+ assert.equal(g.run('b.max-b.hp'),39);
+ g.run('updateBoss(b,4);updateBoss(b,1)');
+ assert.equal(g.run('b.perfect'),false);
+});
+
+test('a safe start does not award a perfect dodge and pause locks lane buttons',()=>{
+ const g=boot();
+ g.run("mode='rush';start();const b=objects[0];updateBoss(b,.01);updateBoss(b,2);pause()");
+ g.elements.lane2.onclick();
+ assert.equal(g.run('target'),0);
+ g.run('pause()');g.elements.lane2.onclick();
+ g.run('for(let i=0;i<75;i++)update(.02)');
+ assert.equal(g.run('count'),150);
+ assert.equal(g.run('shield'),50);
+ assert.equal(g.run('evades'),0);
+ assert.equal(g.run('skillCharge'),60);
+});
+
+test('there is no unmarked gap between adjacent danger lanes',()=>{
+ const g=boot();
+ g.run("mode='rush';start();const b=objects[0];updateBoss(b,.01);b.mode='windup';b.timer=.01;attack={lanes:[0,.62],total:1};x=.31;updateBoss(b,.02)");
+ assert.equal(g.run('shield'),32);
+});

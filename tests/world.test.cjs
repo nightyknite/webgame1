@@ -65,3 +65,15 @@ test('curved route aligns gates with projection and stays flat near the player',
  assert.ok(Math.abs(p.x)>0);assert.ok(p.y>0);
  gate.z=7;w.update(s);assert.equal(Math.abs(p.x),0);assert.equal(p.y,0);
 });
+
+test('crowd detail switches with hysteresis and retains all runners',async()=>{
+ const {WorldModel}=await modulePromise;
+ const w=new WorldModel({withSigns:false});w.resize(390,844);
+ const geometryCost=()=>w.squad.parts.reduce((sum,p)=>sum+p.batch.geometry.index.count,0);
+ w.update(state(12));const full=geometryCost();
+ w.update(state(150));const compact=geometryCost();
+ assert.ok(compact<full*.6);
+ assert.ok(w.squad.parts.every(p=>p.batch.count===149));
+ w.update(state(90));assert.equal(geometryCost(),compact);
+ w.update(state(12));assert.equal(geometryCost(),full);
+});

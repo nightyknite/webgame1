@@ -648,3 +648,147 @@ body.in-mission :is(#hud,#navigator,#guide,#skill,#toast,footer){display:none}
 #returnWipe{position:absolute;inset:0;background:#061028;opacity:0;pointer-events:none;z-index:4}
 @media(max-width:760px){body.boss-fight #bossHud{top:178px}body.boss-fight #navigator{padding-left:66px}}
 @media(max-height:620px){body.boss-fight #bossHud{top:8px}}
+
+/* VOL.18 — clear sight lines for the road, dedicated lane controls in combat. */
+body:not(.playing) :is(#hud,#pause),body.playing .brand {display:none}
+body:not(.playing) header {z-index:4}
+body:not(.playing) #menu {top:52%;bottom:auto;transform:translateY(-50%);width:min(39vw,442px)}
+body:not(.playing) main:after {background:linear-gradient(90deg,#050d23f5 0%,#0b1a32df 30%,#132c4720 68%)}
+#menu h1 {font-size:clamp(42px,min(5.2vw,8.4vh),74px);margin:18px 0;line-height:1.23;letter-spacing:-.055em}
+#menu p {color:#d1e1f6;line-height:1.8}
+#menu .features {display:flex;gap:0;margin:23px 0;color:#b8c8df;font-size:11px}
+#menu .features span {padding:0 24px;border-left:1px solid #c9deff38;white-space:nowrap}
+#menu .features span:first-child {border:0;padding-left:0}
+#menu .features b {font:800 24px/1.1 ui-monospace,monospace;color:#f5faff;letter-spacing:-.04em}
+#menu .features span:last-child b {color:#9ff2ff}
+#menu .primary,#ops {width:100%;border-radius:14px}
+#ops {color:#e5efff;background:#112440b8;border-color:#bfe8ff48;font-weight:650;padding:14px}
+#menu .instructions {text-align:center;margin-top:12px}
+#minaHero {height:min(87dvh,56vw);right:4vw}
+header,#bossHud{pointer-events:none}
+header :is(button,a){pointer-events:auto}
+body.playing header {justify-content:end;left:auto;right:18px;top:16px;z-index:4}
+body.playing .controls{gap:6px}
+body.playing .controls button {background:#07142deb;font-size:12px;padding:0 10px}
+body.playing #pause {font-size:18px}
+body.playing #hud {top:16px;left:18px;right:154px;gap:10px;align-items:stretch}
+body.playing #hud>:is(.squad,.scoreboard,.distance) {border:1px solid #bedfff30;background:#08182deb;border-radius:12px;padding:9px 15px;line-height:1.2;min-width:0}
+body.playing #hud .squad {display:flex;align-items:center;gap:6px;flex-direction:column-reverse;justify-content:center}
+#hud .squad span {display:none}
+body.playing #hud strong {font-size:23px;font-variant-numeric:tabular-nums}
+body.playing #hud small {font-size:10px;letter-spacing:1.2px}
+body.playing #hud .track {height:4px;margin:7px 0}
+body.playing #hud .distance {width:min(30vw,330px)}
+body.playing #hud .scoreboard {display:flex;flex-direction:column;justify-content:center;gap:3px}
+#hud .scoreboard span {display:none}
+#toast {font-size:clamp(14px,1.55vw,21px);width:max-content;max-width:94%;top:15%;left:50%;transform:translateX(-50%);background:#08162edb;border-radius:9px;padding:5px 14px;white-space:normal}
+#toast:empty {display:none}
+#lanes {display:none}
+body.boss-fight #lanes {display:block;position:absolute;z-index:3;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(54vw,490px);padding:10px;background:#071427eb;border:1px solid #9deaff40;border-radius:18px;box-shadow:0 8px 25px #0509156b;--tone:#99dbff}
+#signal,.bossRow {display:flex;align-items:center;gap:9px}
+#signal {justify-content:space-between;margin:0 4px;color:var(--tone);font-size:14px;font-variant-numeric:tabular-nums}
+#clock {font-weight:750;letter-spacing:.05em}
+.meter {height:4px;background:#a3cfff22;margin:7px 0;border-radius:10px;overflow:hidden}
+#windowBar {display:block;height:100%;background:var(--tone)}
+body.boss-fight #lanes[data-mode="danger"] {--tone:#ff8591}
+body.boss-fight #lanes:is([data-mode="safe"],[data-mode="exposed"]) {--tone:#bcff89}
+.laneKeys {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.laneKeys button {position:relative;display:grid;place-items:center;gap:2px;border-radius:9px;background:#213752;color:#c6dbef;min-height:49px;font-weight:750;font-size:14px;border:1px solid #a7ccef33;touch-action:manipulation}
+.laneKeys small {font-size:10px;letter-spacing:1px;color:inherit}
+.laneKeys button[data-mark=danger] {background:repeating-linear-gradient(-45deg,#5c2536 0 6px,#532030 6px 12px);color:#ffbaba}
+.laneKeys button[data-mark=safe] {color:#91ffed;background:#104344}
+.laneKeys button[data-mark=core] {background:#bcff85;color:#132718}
+.laneKeys button[data-active=true] {border-color:white;box-shadow:inset 0 0 0 1px white}
+.laneKeys button[data-active=true]:before {content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);border-top:5px solid white;border-inline:5px solid transparent}
+.laneKeys button:active {transform:translateY(2px)}
+body.boss-fight :is(#guide,#navigator,#toast,#hud .distance,#hud .scoreboard){display:none}
+body.boss-fight #bossHud {top:16px;width:min(50vw,490px);padding:10px 16px;border:1px solid #bfdfff35;background:#08182df5;border-radius:13px}
+#bossHud #bossName {font-size:15px;text-align:left;letter-spacing:0;flex:1}
+#bossHud #bossPhase {font-size:11px;letter-spacing:0;margin:0}
+#hpPct {color:#fff;font-size:12px;letter-spacing:0;font-variant-numeric:tabular-nums}
+#bossHud>div {margin-top:7px;height:7px}
+#bossHud #bossHint {margin:6px 0 0;font-size:12px}
+#bossHud[data-mode=danger] #bossHint {color:#ff9ca1}
+#bossHud:is([data-mode=safe],[data-mode=exposed]) #bossHint {color:#c5ff94}
+body.boss-fight #skill {bottom:18px;right:18px}
+body.boss-fight #cut {top:56%;opacity:.87}
+.summary {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.summary div {padding:10px 2px;border-radius:10px;background:#7595d31a;color:#b5cce4;font-size:11px}
+.summary b {display:block;color:#fff;font-size:16px;margin-bottom:4px}
+@media (max-width:760px) {
+  body:not(.playing) main:after {background:linear-gradient(0deg,#071528 0%,#08162bfa 29%,#08162bb8 49%,transparent 74%)}
+  #minaHero {height:65dvh;bottom:23%;right:-7vw}
+  body:not(.playing) #menu {top:auto;bottom:max(20px,env(safe-area-inset-bottom));width:auto;max-width:430px;transform:none}
+  #menu h1 {font-size:clamp(35px,5.4dvh,54px);margin:12px 0}
+  #menu .features {margin:14px 0}
+  #menu .features span {padding-inline:17px;font-size:10px}
+  #menu .features b {font-size:19px}
+  #menu .primary {margin-top:15px;padding:17px}
+  #menu p {font-size:12px}
+  #menu .eyebrow {font-size:9px}
+  body.playing #hud {left:10px;right:10px;top:10px;gap:6px;display:grid;grid-template-columns:68px 1fr 115px}
+  body.playing #hud>:is(.distance,.scoreboard,.squad){padding:7px 9px}
+  body.playing #hud strong {font-size:20px}
+  body.playing #hud small {font-size:9px;letter-spacing:.5px}
+  body.playing #hud .distance {width:auto;grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;gap:5px;align-items:center}
+  body.playing #hud .distance .track{grid-row:2;grid-column:1/-1;margin:0}
+  body.playing #hud .loadout {justify-content:end}
+  body.playing #hud .scoreboard {margin-left:0;align-items:start;gap:0}
+  body.playing #hud .squad {gap:0}
+  body.playing header {top:12px;right:10px}
+  body.playing #toast {top:125px}
+  body.boss-fight #bossHud {top:66px;width:calc(100% - 20px);padding:8px 12px}
+  body.boss-fight #bossHud #bossName {font-size:13px}
+  body.boss-fight #lanes {left:9px;bottom:max(12px,env(safe-area-inset-bottom));width:calc(100% - 111px);padding:7px;transform:none;border-radius:13px}
+  .laneKeys {gap:4px}
+  .laneKeys button {font-size:12px;min-height:49px;padding:5px 1px}
+  #signal {font-size:12px}
+  body.boss-fight #skill {bottom:max(12px,env(safe-area-inset-bottom));min-height:94px;width:86px;right:9px;justify-content:center;padding:8px}
+  body.boss-fight #skill small {font-size:8px}
+  #navigator{padding-left:68px}
+}
+@media(max-height:700px) {
+  #menu .features,#menu p {display:none}
+  body.playing #guide {display:none}
+  body.playing :is(#navigator,#skill) {bottom:12px}
+}
+@media(max-height:510px) and (orientation:landscape){
+  body:not(.playing) #menu {top:56%;left:5vw;right:auto;bottom:auto;width:44vw;transform:translateY(-50%)}
+  #menu h1 {font-size:30px;line-height:1.1;margin:10px 0}
+  #menu :is(.primary,#ops){padding:11px 14px;margin:8px 0}
+  #minaHero {height:86vh;bottom:0;right:6%}
+  body:not(.playing) main:after {background:linear-gradient(90deg,#08162bf9 0%,#08162bb8 49%,transparent 74%)}
+  body.boss-fight #lanes {left:10px;transform:none;width:30vw;min-width:200px;bottom:10px;padding:6px;border-radius:12px}
+  body.boss-fight #bossHud {left:10px;top:9px;width:33vw;min-width:226px;transform:none;padding:6px 9px}
+  body.boss-fight #bossHud :is(#bossName,#bossHint,#bossPhase) {font-size:10px}
+  body.boss-fight #hud {display:none}
+  #signal,.laneKeys button {font-size:11px}
+  .laneKeys button {padding:3px;min-height:40px}
+  body.playing #toast {top:21%;font-size:12px}
+  body.playing #navigator{display:none}
+}
+#bossSquad{color:#b7e9ff;letter-spacing:0;font-weight:700}
+body.boss-fight #hud{display:none}
+@media(max-width:760px){
+  body.boss-fight #bossHud{top:62px}
+  #bossSquad{position:absolute;bottom:calc(100% + 10px);left:0;padding:13px 14px;border-radius:12px;background:#07142dec;font-size:13px}
+}
+@media(min-width:761px) and (min-height:511px){
+  body.boss-fight #lanes{left:16px;transform:none;width:clamp(245px,28vw,380px)}
+}
+@media(max-height:510px) and (orientation:landscape){
+  #bossSquad{position:static;background:transparent;font-size:10px;padding:0}
+  body.boss-fight #bossHud{width:clamp(237px,35vw,350px)}
+  body.boss-fight #bossPhase{display:none}
+}
+#lanes .meter{position:relative}
+#lanes:is([data-mode=safe],[data-mode=danger]) .meter:after{content:"";position:absolute;inset:0 auto 0 0;width:var(--lastMoment);background:#ffe18877;border-right:2px solid #fff0ae}
+#lanes[data-bonus=true] #signal{color:#ffe09c}
+body.boss-fight #lanes[data-mode=strike] #callout{color:#fff2c7}
+@media(prefers-reduced-motion:reduce){#cut{animation:none}}
+@media(min-width:761px) and (max-width:920px){
+  #bossHud #bossName{font-size:13px}
+}
+
+#pausePanel .dodgeTip {font-size:12px;line-height:1.7;color:#ffe4a3;margin:12px 0}
+@media(max-height:520px){#pausePanel .dodgeTip{margin:6px 0;font-size:11px}}

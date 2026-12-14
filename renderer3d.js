@@ -155,7 +155,15 @@ export function createHuman({ captain = false, enemy = false, boss = false, vari
   return group;
 }
 
-// One instanced batch per body part keeps 250 detailed squadmates affordable.
+// At dense formations a runner is only a few pixels wide. Keep the same
+// silhouette, materials and rig but swap in fewer rings for small surfaces.
+const compactShapes=new Map([
+  [crowdSphere,new THREE.SphereGeometry(1,6,4)],
+  [crowdLimb,new THREE.CapsuleGeometry(.5,1,1,5)],
+  [jacket,profile([[-.36,.255,.17],[-.19,.20,.15],[.16,.29,.16],[.25,.11,.1]],8)],
+  [boot,profile([[-.41,.107,.175,-.055],[-.32,.11,.164,-.055],[-.16,.099,.098]],6)]
+]);
+
 export class SquadBatch {
   constructor(scene, capacity = 250) {
     this.capacity=capacity;this.parts=[];this.dummy=createHuman();
@@ -174,14 +182,20 @@ export class SquadBatch {
       const batch=new THREE.InstancedMesh(geometry,colors?material(0xffffff):o.material,capacity);
       if(colors)for(let i=0;i<capacity;i++)batch.setColorAt(i,new THREE.Color(colors[(i*7+Math.floor(i/3))%colors.length]));
       batch.castShadow=true;batch.receiveShadow=true;batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      batch.frustumCulled=false;scene.add(batch);this.parts.push({source:o,batch});
+      batch.frustumCulled=false;scene.add(batch);this.parts.push({source:o,batch,geometry,compact:compactShapes.get(geometry)??geometry});
     });
     this.matrix=new THREE.Matrix4();this.root=new THREE.Matrix4();this.q=new THREE.Quaternion();
     this.pos=new THREE.Vector3();this.size=new THREE.Vector3();
   }
   update(members,time,center,spawn=0,recruitFrom=0,lean=0,pace=1) {
     const n=Math.min(this.capacity,members.length);
-    this.parts.forEach(p=>p.batch.count=n);
+    // Hysteresis prevents repeated geometry swaps around the threshold.
+    if(n>=96)this.compact=true;
+    if(n<80)this.compact=false;
+    for(const p of this.parts){
+      p.batch.count=n;
+      p.batch.geometry=this.compact?p.compact:p.geometry;
+    }
     this.q.setFromEuler(new THREE.Euler(.07,-lean*.28,-lean*.19));
     for(let i=0;i<n;i++) {
       const m=members[i], born=m.index>=recruitFrom?Math.max(.01,Math.min(1,(1-spawn)*4)):1;
@@ -394,7 +408,7 @@ export class WorldModel {
     this.temp=new THREE.Object3D();
     this.warnings=[];
     for(let i=0;i<3;i++) {
-      const warning=new THREE.Mesh(new THREE.PlaneGeometry(3.6,20),new THREE.MeshBasicMaterial({color:0xff365f,transparent:true,opacity:.35,depthWrite:false}));
+      const warning=new THREE.Mesh(new THREE.PlaneGeometry(3.66,20),new THREE.MeshBasicMaterial({color:0xff365f,transparent:true,opacity:.35,depthWrite:false}));
       warning.rotation.x=-Math.PI/2;warning.position.y=.03;warning.visible=false;this.scene.add(warning);this.warnings.push(warning);
     }
     this.weakLane=new THREE.Mesh(new THREE.PlaneGeometry(3.1,20),new THREE.MeshBasicMaterial({color:0x8dff77,transparent:true,opacity:.22,depthWrite:false}));this.weakLane.rotation.x=-Math.PI/2;this.weakLane.position.y=.035;this.weakLane.visible=false;this.scene.add(this.weakLane);
@@ -519,14 +533,15 @@ export class WorldModel {
     }
     this.warnings.forEach((warning,i)=>{
       warning.visible=!!s.attack?.lanes?.[i] || (s.attack?.lanes?.[i]===0);
-      if(warning.visible){warning.position.set(s.attack.lanes[i]*WORLD_WIDTH,.03,-5);warning.material.opacity=s.attack.active?.62:.2+Math.sin(s.time*20)*.09;}
+      if(warning.visible){warning.position.set(s.attack.lanes[i]*WORLD_WIDTH,.03,-5);warning.material.opacity=s.attack.active?.65:.29;}
     });
+    this.bulletBatch.material.color.set(s.overdrive>0?0x94fffa:s.laser?0xff86ec:0xffedac);
     const boss=s.objects.find(o=>o.type==='boss');
     this.weakLane.visible=boss?.mode==='exposed';
     if(this.weakLane.visible)this.weakLane.position.set(boss.weakLane*WORLD_WIDTH,.035,-5);
     this.beams.forEach((beam,i)=>{beam.visible=!!s.attack?.active&&['breath','nova','sweep'].includes(s.attack.kind)&&i<s.attack.lanes.length;if(beam.visible)beam.position.set(s.attack.lanes[i]*WORLD_WIDTH,.65,-5);});
     this.bulletBatch.count=Math.min(100,s.bullets.length);
-    for(let i=0;i<this.bulletBatch.count;i++){const b=s.bullets[i];this.temp.rotation.set(0,0,0);const offset=routePoint(b.z*DEPTH,travel,s.stage);this.temp.position.set(b.x*WORLD_WIDTH+offset.x,.9+offset.y,-b.z*DEPTH);this.temp.scale.set(.045,.045,s.laser?1.35:.35);this.temp.updateMatrix();this.bulletBatch.setMatrixAt(i,this.temp.matrix);}this.bulletBatch.instanceMatrix.needsUpdate=true;
+    for(let i=0;i<this.bulletBatch.count;i++){const b=s.bullets[i];this.temp.rotation.set(0,0,0);const offset=routePoint(b.z*DEPTH,travel,s.stage);this.temp.position.set(b.x*WORLD_WIDTH+offset.x,.9+offset.y,-b.z*DEPTH);this.temp.scale.set(.059,.059,s.laser?1.35:.49);this.temp.updateMatrix();this.bulletBatch.setMatrixAt(i,this.temp.matrix);}this.bulletBatch.instanceMatrix.needsUpdate=true;
     this.particleBatch.count=Math.min(400,s.particles.length);
     for(let i=0;i<this.particleBatch.count;i++){const p=s.particles[i];const offset=routePoint(p.z*DEPTH,travel,s.stage);this.temp.position.set(p.x*WORLD_WIDTH+offset.x,Math.max(.05,p.y/50)+offset.y,-p.z*DEPTH);this.temp.scale.setScalar(.055*Math.min(1,p.life*2));this.temp.rotation.set(p.life*4,p.life*3,0);this.temp.updateMatrix();this.particleBatch.setMatrixAt(i,this.temp.matrix);this.particleBatch.setColorAt(i,new THREE.Color(p.color));}this.particleBatch.instanceMatrix.needsUpdate=true;if(this.particleBatch.instanceColor)this.particleBatch.instanceColor.needsUpdate=true;
   }
@@ -683,7 +698,16 @@ export function initialize3D() {
   let renderer;
   try { renderer=new THREE.WebGLRenderer({canvas:surface,antialias:true,alpha:false,powerPreference:'high-performance'}); }
   catch { return null; }
-  let quality=Math.min(window.devicePixelRatio||1,innerWidth<760?1.35:1.75),frames=0,stamp=performance.now();
+  const ceiling=Math.min(window.devicePixelRatio||1,innerWidth<760?1.35:1.75);
+  let quality=ceiling,frames=0,stamp=performance.now();
+  function adjustQuality(){
+    if(++frames<90)return;
+    const now=performance.now(),elapsed=now-stamp;
+    frames=0;stamp=now;
+    if(elapsed>15000)return;
+    const next=elapsed>2600?Math.max(.8,quality-.2):elapsed<1750?Math.min(ceiling,quality+.1):quality;
+    if(next!==quality)renderer.setPixelRatio(quality=next);
+  }
   renderer.setPixelRatio(quality);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   const world=new WorldModel();document.querySelector('main').prepend(surface);
@@ -693,11 +717,8 @@ export function initialize3D() {
     world.scene.remove(world.mina);world.mina=pilot;world.scene.add(pilot);
   }).catch(error=>console.warn('Mina fallback',error));
   let arena;
-  const api={world,renderer,mission:(...args)=>(arena??=new MissionWorld()).render(renderer,...args),screen:(...args)=>world.screen(...args),pointer:x=>world.pointer(x),render:s=>{
-    if(++frames===90){
-      const now=performance.now(),elapsed=now-stamp;frames=0;stamp=now;
-      if(elapsed>2600&&elapsed<15000&&quality>.8){quality=Math.max(.8,quality-.25);renderer.setPixelRatio(quality);}
-    }
+  const api={world,renderer,mission:(...args)=>{adjustQuality();(arena??=new MissionWorld()).render(renderer,...args);},screen:(...args)=>world.screen(...args),pointer:x=>world.pointer(x),render:s=>{
+    adjustQuality();
     world.update(s);renderer.render(world.scene,world.camera);}};
   window.crowd3D=api;document.body.classList.add('has-3d');return api;
 }
