@@ -5,7 +5,8 @@ class Mission {
     this.kind=kind;
     this.title=['包囲網を突破せよ','高速道路を奪還せよ','巨神起動'][kind];
     this.hint=['自動迎撃 · 全方向に動いて赤い円から脱出','水色で救援＆加速 · 赤を避けて追手を振り切れ','光るコアに照準を合わせ続けて破壊'][kind];
-    this.limit=[60,26,30][kind];
+    this.limit=[15,26,30][kind];
+    this.penalty=0;
     this.time=-2.4;
     this.x=this.tx=0;
     this.y=this.ty=kind===1?.67:0;
@@ -28,6 +29,9 @@ class Mission {
     if(i===2)this.pulse=(this.pulse||0)+1;
     this.choice=0;
     this.level++;
+  }
+  get reward(){
+    return 10+Math.max(0,Math.min(30,this.points-this.penalty));
   }
   move(dx,dy){
     const edge=this.kind===1?.72:.87;
@@ -55,6 +59,8 @@ class Mission {
     if(this.kind===2)this.mech(dt,event);
     const absorbed=Math.min(event.loss,this.armor);
     this.armor-=absorbed;event.loss-=absorbed;
+    // Optional rescue takes the loss out of its own reward, never the cleared squad.
+    if(this.kind===0){this.penalty+=event.loss;event.loss=0;}
     event.done=this.time>=this.limit||(this.kind===2&&this.points>=this.goal);
     return event;
   }
@@ -63,7 +69,7 @@ class Mission {
   }
   survive(dt,event){
     // Mark the current location, then give the squad time to move out.
-    if(!this.warning&&this.time>=5+(this.strikes||0)*6){
+    if(!this.warning&&this.time>=2+(this.strikes||0)*4.8){
       this.warning={x:this.x,y:this.y,ttl:1.9};
     }
     if(this.warning&&(this.warning.ttl-=dt)<=0){
@@ -78,7 +84,7 @@ class Mission {
       const radius=1/Math.max(Math.abs(Math.sin(a)),Math.abs(Math.cos(a)));
       this.units.push({x:Math.cos(a)*radius,y:Math.sin(a)*radius,hp:this.wave%5?1:2});
       if(this.wave%4===0)this.units.push({x:-Math.cos(a)*radius,y:-Math.sin(a)*radius,hp:1});
-      this.next=this.time+.50-.004*this.time;
+      this.next=this.time+.4-.007*this.time;
     }
     let near,range=Infinity;
     for(const u of this.units){
@@ -100,7 +106,7 @@ class Mission {
       }
       return false;
     });
-    if(this.level<=3&&this.points>=this.level*20)this.choice=5;
+    if(this.level===1&&this.points>=12&&this.time<12)this.choice=3;
   }
   chase(dt,event){
     const speed=.85+this.time*.018+(this.boost>0?.32:0);
@@ -146,7 +152,7 @@ class Mission {
   }
   status(){
     const left=Math.ceil(this.limit-Math.max(0,this.time));
-    return left+'s　'+['LV.'+this.level+' · '+this.points+' XP · 盾 '+this.armor,
+    return left+'s　'+['報酬 盾 +'+this.reward+(this.armor?' · 防御 '+this.armor:''),
       '救援 +'+this.points*4+'人'+(this.boost?' BOOST':''),'コア '+this.points+' / '+this.goal][this.kind];
   }
 }

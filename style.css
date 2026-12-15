@@ -792,3 +792,31 @@ body.boss-fight #lanes[data-mode=strike] #callout{color:#fff2c7}
 
 #pausePanel .dodgeTip {font-size:12px;line-height:1.7;color:#ffe4a3;margin:12px 0}
 @media(max-height:520px){#pausePanel .dodgeTip{margin:6px 0;font-size:11px}}
+
+/* Keep the mobile running HUD out of mission and ending overlays. */
+body.playing:is(.in-mission,.ending) #hud {display:none}
+/* Harbor debrief */
+#harborSummary {margin:14px auto 20px;max-width:570px}
+.arrivalRow,#rescueOffer {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.arrivalRow {color:#b5ff94;font-size:14px}
+#retryHarbor,.secondary {border:1px solid #a9d7fb59;border-radius:10px;padding:10px 14px;color:#def2ff;background:#183458;font-weight:700}
+#rescueOffer {width:100%;padding:14px 16px;margin-top:12px;background:linear-gradient(110deg,#114251,#16375e);border:1px solid #64ffe494;color:white;border-radius:12px;font-size:14px}
+#rescueOffer span,#rescueReport,#arrival {color:#7fffea;font-weight:700;font-size:14px}
+#rescueOffer:hover,.secondary:hover,#retryHarbor:hover {border-color:#a4ffdf;background:#175865}
+#roadResult {margin-top:16px}
+#result .secondary,#result .primary {width:100%}
+#result .primary {margin-top:12px}
+@media(max-width:540px){
+  .arrivalRow,#rescueOffer {justify-content:center}
+  #rescueOffer {padding:10px}
+  #upgrade h2 {font-size:23px;margin:12px 0}
+  #upgrade .upgrade-grid {margin-top:12px}
+}
+@media(max-height:520px){
+  #upgrade {padding:12px 20px}
+  #upgrade h2,#upgrade p,#harborSummary {margin:5px auto}
+  #upgrade h2 {font-size:20px}
+  #upgrade .upgrade-grid,#rescueOffer {margin-top:6px}
+  #rescueOffer,#retryHarbor {padding:7px 10px}
+  #upgrade .upgrade-grid button {gap:4px;padding:6px 10px}
+}

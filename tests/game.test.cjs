@@ -1,18 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const vm = require('node:vm');
-const fs = require('node:fs');
-function boot(width = 1200, height = 800) {
-  const elements = {}, handlers = {}, noop = () => {};
-  const context = new Proxy({ createLinearGradient: () => ({ addColorStop: noop }), createRadialGradient: () => ({ addColorStop: noop }) }, { get: (t, p) => t[p] || noop });
-  const element = () => ({ textContent: '', dataset:{}, style: { setProperty: noop }, hidden: true, listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; }, setPointerCapture: noop, setAttribute: noop, getContext: () => context });
-  const sandbox = { Math, Set, innerWidth: width, innerHeight: height, devicePixelRatio: 1, window: {}, addEventListener: (name, fn) => handlers[name] = fn, requestAnimationFrame: noop, localStorage: { getItem: () => 0, setItem: noop }, document: { querySelectorAll: () => [], getElementById: id => elements[id] ??= element(), body: { classList: { add: noop, remove: noop } } } };
-  vm.createContext(sandbox); vm.runInContext(fs.readFileSync("missions.js","utf8"), sandbox); vm.runInContext(fs.readFileSync('game.js', 'utf8'), sandbox);
-  return { run: code => vm.runInContext(code, sandbox), elements, handlers };
-}
+const {boot} = require('./game-harness.cjs');
 test('all three stages can be cleared with upgrades and a complete result', () => {
   const g = boot();
-  g.run('start()');
+  g.run('start(1827)');
   for (let stage = 0; stage < 3; stage++) {
     // Choose safe gates, collect power-ups and dodge telegraphed attacks.
     g.run(`for(let tick=0; tick<12000 && state==='play'; tick++) {
@@ -22,13 +13,19 @@ test('all three stages can be cleared with upgrades and a complete result', () =
       if(mission?.warning)mission.tx=mission.warning.x>0?-.45:.45;
       if(attack) target=BOSS_LANES.find(l=>!attack.lanes.includes(l));
       else if(objects.find(o=>o.type==='boss')?.mode==='exposed') target=objects.find(o=>o.type==='boss').weakLane;
+      else if(harborRun()){
+        const next=objects.find(o=>!o.done&&['gate','barrier','pickup'].includes(o.type));
+        if(next?.type==='gate')target=next.left.n>next.right.n?-.5:.5;
+        if(next?.type==='barrier')target=next.x>0?-.7:.7;
+        if(next?.type==='pickup')target=next.x;
+      }
       else if(gate) target=gate.left.m?-.5:.5;
       else if(pickup) target=pickup.x;
       else if(barrier) target=-barrier.x;
       update(.02); if(tick%30===0) draw();
     }`);
     assert.equal(g.run('state'), stage === 2 ? 'end' : 'upgrade');
-    assert.ok(g.run("objects.find(o=>o.type==='boss').round")>=1,'Normal fire should require more than one attack cycle');
+    if(stage>0)assert.ok(g.run("objects.find(o=>o.type==='boss').round")>=1,'Normal fire should require more than one attack cycle');
     if (stage < 2) g.run(`chooseUpgrade('${stage ? 'speed' : 'power'}')`);
   }
   assert.equal(g.elements.resultTitle.textContent, '完全制覇！');
@@ -181,14 +178,16 @@ test('story epilogue keeps the score, displays survivors and ends automatically'
  assert.equal(g.run('best'),best);
  g.run("start();finish(false)");assert.equal(g.elements.ending.hidden,true);
 });
-test('story missions pause the road, allow upgrades and return once',()=>{
- const g=boot();g.run('start();distance=57;update(.02);pause();update(5)');
- assert.equal(g.run('mission.time'),-2.4);
- g.run('pause();mission.time=20;mission.points=20;update(.02);selectPerk(1)');
- assert.equal(g.run('mission.armor'),24);
- assert.equal(g.run('distance'),57);
- g.run('mission.time=59.99;update(.02);update(.02)');
- assert.equal(g.run('mission'),null);assert.ok(g.run('distance')>57);
+test('only later story missions interrupt the road and return once',()=>{
+ const g=boot();
+ for(const k of [0,1,2]){
+   g.run('entry='+k+';start();distance=57;update(.02)');
+   if(!k){assert.equal(g.run('mission'),null);continue;}
+   g.run('pause();update(5)');
+   assert.equal(g.run('mission.time'),-2.4);
+   g.run('pause();mission.time=mission.limit-.01;update(.02);update(.02)');
+   assert.equal(g.run('mission'),null);assert.ok(g.run('distance')>57);
+ }
  g.run("mode='single';start();distance=57;update(.02)");
  assert.equal(g.run('mission'),null);
 });

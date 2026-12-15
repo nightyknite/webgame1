@@ -113,3 +113,19 @@ test('dragon jaw opens on windup and abyss pupil tracks independently',async()=>
  eye.animate(2,{mode:'exposed'});
  assert.notEqual(eye.pupil.position.x,x);
 });
+
+test('harbor walls match their collision widths and portrait view contains the squad',async()=>{
+ const {WorldModel}=await modulePromise;
+ const world=new WorldModel({withSigns:false});
+ world.resize(390,844);
+ const s=state(85),wall={type:'barrier',z:10,x:-.265,width:.53};
+ s.objects=[wall,{type:'boss',z:70,hp:4200,species:0}];
+ s.x=.78;
+ for(let i=0;i<12;i++){s.time+=.1;world.update(s);}
+ const model=world.objectModels.get(wall);
+ assert.equal(model.children[0].scale.x,wall.width*6);
+ for(const edge of [-.97,.97]){
+   const px=world.screen(edge,0).x;
+   assert.ok(px>=0&&px<=390);
+ }
+});

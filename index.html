@@ -7,7 +7,7 @@
   <meta name="description" content="仲間を増やし、武器を強化し、3つのセクターを突破するラン＆シューティングゲーム。スマホ・PCで無料プレイ。">
   <title>CROWD RUSH — Neon Offensive</title>
   <link rel="icon" type="image/svg+xml" href="assets/crest.svg">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 <main>
@@ -38,9 +38,9 @@
   <div id="toast" aria-live="polite"></div>
   <img id="minaHero" src="assets/mina.webp" alt="ラベンダーの髪と白いジャケットの隊長ミナ">
   <section id="menu">
-    <div class="eyebrow"><i></i> NEON OFFENSIVE　/　VOL. 19</div>
+    <div class="eyebrow"><i></i> NEON OFFENSIVE　/　VOL. 20</div>
     <h1>その一歩が、<br><em>大軍になる。</em></h1>
-    <p>隊長ミナと、仲間を増やして駆け抜けよう。<br>包囲戦、カーチェイス、巨大メカ戦に挑め。</p>
+    <p>広い道で仲間を守る？　狭い道で大救出？<br>隊長ミナと、ネオンの港を駆け抜けよう。</p>
     <div class="features"><span><b>03</b> 作戦区間</span><span><b>250</b> 最大人数</span><span><b id="menuBest">0</b> 最高スコア</span></div>
     <button id="start" class="primary">作戦を開始 <span>START　❯❯</span></button>
     <button id="ops">作戦マップ · 特別任務 · コレクション　↗</button><div class="instructions">ドラッグ・左右キーで移動　/　自動射撃</div>
@@ -64,10 +64,18 @@
     <div><b id="peakCount"></b>最大人数</div>
     <div><b id="bestCombo"></b>最大連撃</div>
     <div><b id="evades"></b>直前回避</div>
-  </div><button id="restart" class="primary">もう一度挑戦 <span>RETRY</span></button><a class="home" href="./">作戦メニューへ</a>
+  </div>
+    <div id="roadResult" hidden><p id="arrival"></p><button id="sameRoad" class="secondary">同じ道でもう一度</button></div>
+    <button id="restart" class="primary"><b id="retryLabel">もう一度挑戦</b> <span>RETRY</span></button><a class="home" href="./">作戦メニューへ</a>
   </section>
   <section id="upgrade" class="panel" hidden>
-    <div class="eyebrow" id="clearStage"></div><h2>次の突破口を選べ。</h2><p>強化はこのランの最後まで有効。</p>
+    <div class="eyebrow" id="clearStage"></div><h2>次の突破口を選べ。</h2>
+    <div id="harborSummary" hidden>
+      <div class="arrivalRow"><b id="firstArrival"></b><button id="retryHarbor">同じ道を走り直す</button></div>
+      <button id="rescueOffer" hidden><b>任意任務　包囲網から救出</b><span>15秒　盾 +10〜40　❯</span></button>
+      <p id="rescueReport" hidden></p>
+    </div>
+    <p>強化を1つ選んで次の区間へ</p>
     <div class="upgrade-grid">
       <button data-upgrade="power"><span class="icon">✦</span><b>火力アップ</b><small>武器レベル +1</small><span>一発の威力を高める</span></button>
       <button data-upgrade="speed"><span class="icon">ϟ</span><b>ラピッドファイア</b><small>連射倍率 +0.5</small><span>弾幕で敵を押し切る</span></button>
@@ -83,7 +91,7 @@
   <aside id="navigator"><img src="assets/mina.webp" alt=""><div><small>CAPTAIN MINA</small><p id="minaLine" aria-live="polite">私についてきて！ 一緒に突破しよう。</p></div></aside>
   <button id="skill" disabled><span>ミナの援護</span><strong id="skillValue">50%</strong><small>OVERDRIVE</small></button>
   <div id="guide">左右に移動してゲートを選択 · 射撃はオート</div>
-  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 19</span><span>MOVE SMART. GROW STRONG.</span></footer>
+  <footer><span>NEON OFFENSIVE <b> / </b> VOL. 20</span><span>MOVE SMART. GROW STRONG.</span></footer>
 <dialog id="base">
 <button id="closeBase" aria-label="閉じる">×</button>
 <div class="eyebrow">MISSION CONTROL</div><h2>作戦マップ</h2>
@@ -97,8 +105,8 @@
 <div id="cut" hidden><img src="assets/mina.webp" alt="">MINA / OVERDRIVE</div>
 </main>
 <script src="score.js?v=18"></script>
-<script src="missions.js?v=18"></script>
-<script src="game.js?v=18"></script>
-<script type="module" src="renderer3d.js?v=19"></script>
+<script src="missions.js?v=20"></script>
+<script src="game.js?v=20"></script>
+<script type="module" src="renderer3d.js?v=20"></script>
 </body>
 </html>

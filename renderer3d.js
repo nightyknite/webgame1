@@ -208,9 +208,8 @@ export class SquadBatch {
       const rhythm=time*(9.6+.56*Math.sin(i*37))+i*1.7;
       this.dummy.userData.animate(rhythm,true,pace);this.dummy.updateMatrixWorld(true);
       const scale=(.87-.33*THREE.MathUtils.smoothstep(n,45,150))*born*(.96+.06*Math.sin(i*23));
-      const lag=lean*(.12+.36/(1+m.z));
       const sway=.05*Math.sin(rhythm*.5)*pace;
-      this.pos.set(m.x*WORLD_WIDTH-lag+sway,0,-m.z*DEPTH+.085*Math.cos(i*32));this.size.setScalar(scale);
+      this.pos.set(m.x*WORLD_WIDTH+sway,0,-m.z*DEPTH+.085*Math.cos(i*32));this.size.setScalar(scale);
       this.root.compose(this.pos,this.q,this.size);
       for(const p of this.parts){this.matrix.multiplyMatrices(this.root,p.source.matrixWorld);p.batch.setMatrixAt(i,this.matrix);}
     }
@@ -661,7 +660,8 @@ export class WorldModel {
     const bend=routePoint(25,s.distance*DEPTH,s.stage);
     const action=!s.calm&&s.overdrive>0?3:0;
     const lift=s.calm?0:(s.transition||0);
-    const fov=(mobile?52+Math.max(0,s.count-80)*.026:43)+action+(monster?.z>18?s.stage+(s.sector>=3?2:0):0)-intro*6;
+    const roadFov=mobile&&monster?.z>18?2*Math.atan(.30/this.camera.aspect)*180/Math.PI:0;
+    const fov=Math.max(roadFov,mobile?52+Math.max(0,s.count-80)*.026:43)+action+(monster?.z>18?s.stage+(s.sector>=3?2:0):0)-intro*6;
     this.camera.fov+=(fov-this.camera.fov)*damping;this.camera.updateProjectionMatrix();
     const collapse=monster?.deathProgress||0;
     this.rubble.visible=collapse>0;
@@ -734,7 +734,14 @@ export class WorldModel {
         if(o.type==='gate') m=this.withSigns?gateModel(o):new THREE.Group();
         else if(o.type==='boss')m=createMonster(o.species??s.stage);
         else if(o.type==='enemy')m=createHuman({enemy:true});
-        else {m=new THREE.Group();if(o.type==='barrier'){box(m,0xf0796d,[0,.45,0],[3.8,.9,.6]);for(let i=-2;i<3;i++)box(m,0xffe5a0,[i*.65,.48,.31],[.25,.7,.025]).rotation.z=-.4;}
+        else {m=new THREE.Group();if(o.type==='barrier'){
+          const w=o.width?o.width*WORLD_WIDTH:3.8;
+          box(m,0x481732,[0,.5,0],[w,1,.64]);
+          box(m,0xff4057,[0,.54,.31],[w,.76,.08]);
+          const stripes=Math.floor(w/.55);
+          for(let i=0;i<stripes;i++)box(m,0xffe7c2,[(i-(stripes-1)/2)*.55,.54,.36],[.2,.7,.025]).rotation.z=-.38;
+          box(m,0xff8a77,[0,1.02,0],[w,.09,.64]);
+        }
           else {box(m,0xffcf5b,[0,.6,0],[.75,.75,.75]);box(m,0xfff5bc,[0,.61,.4],[.16,.5,.02]);box(m,0xfff5bc,[0,.61,.4],[.5,.16,.02]);}}
         this.scene.add(m);this.objectModels.set(o,m);
       }

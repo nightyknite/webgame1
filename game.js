@@ -122,12 +122,32 @@ function formation(n = count) {
   const rows = Math.ceil(n / columns);
   return { columns, rows, front: Math.max(0, rows - 1) * .48, spacing: Math.min(.12, .95 / columns) };
 }
+// Keep each row on the road. Its trailing motion is shared by collision and both renderers.
+const rowCenters = new Float64Array(16);
+let crossing = null;
+function followSquad(dt) {
+  for(let i=0;i<rowCenters.length;i++){
+    rowCenters[i]+=(x-rowCenters[i])*(1-Math.exp(-dt/(.018+i*.009)));
+  }
+}
+function slot(i,n,center,f){
+  if(i===0)return {index:0,x:center,z:f.front+.95};
+  const row=Math.floor(i/f.columns);
+  const first=Math.max(1,row*f.columns), size=Math.min(n,(row+1)*f.columns)-first;
+  const running=state==='play'&&harborRun();
+  const follow=running?rowCenters[f.rows-1-row]:center;
+  // At the edge, small squads tuck in row by row. A late turn leaves the tail exposed.
+  const tuck=running?Math.max(0,Math.min(1,(Math.abs(follow)-.54)/.21,(80-n)/40)):0;
+  const spacing=f.spacing*(1-.42*tuck);
+  const half=(size-1)*spacing*.5,limit=.97-half;
+  return {index:i,x:Math.max(-limit,Math.min(limit,follow))+(i-first)*spacing-half,z:row*.48};
+}
 function squadMembers(n = count, center = x) {
-  const f = formation(n);
-  return Array.from({ length: n }, (_, i) => ({
-    index: i, x: center + (i % f.columns - (f.columns - 1) / 2) * f.spacing,
-    z: Math.floor(i / f.columns) * .48
-  }));
+  const total=crossing?.size??n,f=formation(total),members=[];
+  for(let i=0;i<total;i++){
+    if(!crossing?.lost.has(i))members.push(slot(i,total,center,f));
+  }
+  return members;
 }
 const routes = [...themes.map(t=>t.name),'RAIN DISTRICT','SOLAR FOUNDRY','ECLIPSE SPIRE'];
 const units = ['軽装部隊','重装隊','ドローン','装甲車','大型メカ','航空隊','全軍覚醒'];
@@ -135,6 +155,13 @@ const tier = () => [30,60,100,150,200,250].filter(n=>count>=n).length;
 let laser=false,dailyDate=0;
 let peakCount=0,bestCombo=0,evades=0;
 let mode='story', entry=0, sector=0, seed=0, combo=0, chainTime=0, shots=0, boost=1, hits=0, slow=0;
+const harborRun=()=>mode==='story'&&sector===0;
+let runSeed=0, arrival=null, previousArrival=null;
+function arrivalText(){
+  if(arrival===null)return '';
+  const delta=arrival-previousArrival;
+  return '港のボス到達時 '+arrival+'人'+(previousArrival===null?'':'　前回比 '+(delta>0?'+':'')+delta+'人');
+}
 let book={};
 try {book=JSON.parse(localStorage.getItem('rush10'))||{};}catch{}
 function save(){
@@ -203,12 +230,13 @@ function kill(enemy){
   }
 }
 function gateCount(g){
+  if(g.rescue)return count+Math.min(g.n,Math.max(0,g.rescue-count));
   return g.heal?MAX_SQUAD:g.m?count*g.n:count+g.n;
 }
 function gatePreview(g){
   const next=gateCount(g);
   if(next<=0)return '全滅';
-  if(g.guard)return '盾 '+(shield+g.guard);
+  if(g.guard)return (g.n?next+'人 ':'')+'盾 '+(shield+g.guard);
   if(g.power)return 'LV.'+(weapon+g.power);
   if(g.buff&&g.n===0)return '火力 ×'+(Math.min(5,boost*(1+g.buff))*(1+tier()*.06)).toFixed(2);
   return next>MAX_SQUAD?'250人 盾+'+(next-MAX_SQUAD):next+'人';
@@ -232,11 +260,20 @@ function applyGate(o) {
   skillCharge = Math.min(100,skillCharge+25);
   speak(delta>0 ? `${count}人になったよ！ この調子で進もう。` : count===250 ? '最大戦力！ みんな、いくよ！' : '大丈夫、まだ立て直せるよ！');
   if(selected.label||extra){announce(selected.label||'MAX · 余剰戦力 → 盾 +'+extra);speak('強化完了！ 次の敵に備えて。');}
+  if(selected.rescue)announce('救出 +'+delta+'人　合計 '+count+'人');
   if(tier()>oldTier){announce(count+'人 · '+units[tier()]+'参戦！');burst(x,0,'#75ffed',80);tone(1250,.3);}
+  if(o.briefing==='start')speak('赤い壁を避けて！ 端に寄ると隊列がまとまるよ。');
+  if(o.briefing==='fork')speak(count<=40?'狭い道も、端まで寄せれば全員で抜けられるよ！':'大部隊なら広い道が安全。狭い道は脱落に注意！');
   updateHud();
   if (!count) finish(false);
 }
 let mission=null, missionPlayed=false;
+$('rescueOffer').onclick=()=>{
+  if(!harborRun()||state!=='upgrade'||missionPlayed)return;
+  $('upgrade').hidden=true;
+  $('rescueOffer').hidden=true;
+  state='play';enterMission();
+};
 function arenaSize(){return Math.min(W*.94,H*.72);}
 function closeMission(){
   mission=null;dragging=null;keys.clear();target=x;
@@ -279,8 +316,16 @@ function updateMission(dt){
   missionHud();
   if(e.done){
     if(!settings.calm)$('returnWipe').animate?.([{opacity:1},{opacity:0}],{duration:340});
+    if(mission.kind===0){
+      const reward=mission.reward;
+      shield+=reward;score+=500;skillCharge=100;
+      closeMission();state='upgrade';updateHud();
+      $('rescueReport').textContent='救援完了　盾 +'+reward+'　合計 '+shield;
+      $('rescueReport').hidden=false;$('upgrade').hidden=false;
+      return;
+    }
     const success=stage!==2||mission.points>=mission.goal;
-    const bonus=[Math.floor(mission.points/4),mission.points*2,mission.points*3][stage];
+    const bonus=mission.points*(stage===1?2:3);
     shield+=bonus;
     if(success){score+=500;skillCharge=100;}
     closeMission();updateHud();
@@ -362,7 +407,7 @@ function drawMission(){
   if(H>W*1.5&&m.time>=0){
     const title=['S U R V I V E','C H A S E','T I T A N'][m.kind];
     label(title,W/2,cy-r-46,21,accent);
-    label(['包囲攻撃を回避 · 20 XP ごとに強化（最大3回）','赤ゲージ満タンで追手が接触','制限時間内にコアを8個破壊'][m.kind],W/2,cy+r+50,12,'#e0f5ff');
+    label(['敵を倒すと報酬アップ · 被弾で報酬ダウン','赤ゲージ満タンで追手が接触','制限時間内にコアを8個破壊'][m.kind],W/2,cy+r+50,12,'#e0f5ff');
   }
   if(m.time<0){
     const wipe=Math.max(0,(-m.time-1.32)/.54);
@@ -375,11 +420,99 @@ function drawMission(){
     label(['ミナ「囲まれた！ みんな、私のそばに！」','ミナ「乗って！ ここからは車で行くよ！」','ミナ「接続完了。巨神、起動！」'][m.kind],W/2,H*.65,Math.min(15,W/26),'#d8d2ff');
   }
 }
+function harborCourse(){
+  const gate=(z,a,b,briefing)=>{
+    const [left,right]=random()<.5?[a,b]:[b,a];
+    objects.push({type:'gate',z,left,right,briefing});
+  };
+  const enemy=(z,x,hp)=>objects.push({type:'enemy',z,x,hp,max:hp});
+  const side=()=>random()<.5?-1:1;
+  gate(18,{n:28},{n:3,m:true,guard:8,label:'×3  盾+8'},'start');
+  enemy(29,.5*side(),20);
+  objects.push({type:'barrier',z:37,x:0,width:.24});
+  objects.push({type:'pickup',z:46,x:.56*side()});
+  gate(57,{n:45},{n:0,power:1,label:'LASER'},'fork');
+  enemy(66,-.52,30);enemy(68,.52,26);
+  const narrow=side();
+  objects.push({type:'barrier',z:80,x:narrow*.265,width:.53,narrow});
+  objects.push({type:'barrier',z:99,x:-narrow*.5,width:1});
+  objects.push({type:'pickup',z:109,x:.56*side()});
+  gate(121,{n:50,rescue:110,label:'最大 +50'},{n:0,buff:1,label:'火力 ×2'});
+  for(let i=0;i<3;i++){
+    enemy(127+i*2,.52*(i-1),75);
+    enemy(132+i*2,.52*(1-i),50);
+  }
+}
+
+function rescueValue(wall,position){
+  if(!wall.narrow)return 0;
+  const side=position*wall.narrow;
+  if(side>wall.width)return 40;
+  return side<0?15:0;
+}
+
+// The captain leads the column and survives as long as any of the squad makes it through.
+// Do not re-pack the rows mid-crossing, or a survivor could hit the same wall twice.
+function crossBarrier(wall){
+  if(crossing&&crossing.wall!==wall)return;
+  if(!crossing){
+    if(wall.z>formation().front+.95)return;
+    crossing={wall,size:count,lost:new Set(),next:count-1,blocked:0,
+      leaderHit:Math.abs(x-wall.x)<wall.width/2,
+      reward:rescueValue(wall,x)};
+  }
+  const pass=crossing, f=formation(pass.size);
+  while(pass.next>0){
+    const member=slot(pass.next,pass.size,x,f);
+    if(member.z<wall.z)return;
+    pass.next--;
+    if(Math.abs(member.x-wall.x)>=wall.width/2)continue;
+    if(!pass.lost.size&&!pass.blocked){
+      hits++;chainTime=0;shake=5;flash=.1;tone(95,.12,'sawtooth');
+    }
+    if(shield){shield--;pass.blocked++;}
+    else {pass.lost.add(member.index);count--;}
+    burst(member.x,member.z,pass.lost.has(member.index)?'#ff7189':'#75e6ff',3);
+  }
+  if(wall.z>0)return;
+  wall.done=true;crossing=null;
+  if(count===1&&pass.leaderHit){
+    if(!pass.lost.size&&!pass.blocked)hits++;
+    if(shield){shield--;pass.blocked++;}
+    else {count=0;finish(false);return;}
+  }
+  const lost=pass.lost.size;
+  const summary=[lost?'−'+lost+'人':'全員通過',pass.blocked?'盾で'+pass.blocked+'人保護':''];
+  if(pass.reward){
+    recruitFrom=count;recruitPulse=1;recruit(count+pass.reward);
+    burst(x,0,'#83ffce',38);
+    summary.push('救出 +'+pass.reward+'人');
+    score+=pass.reward*10;
+  }
+  if(!lost&&!pass.blocked){
+    score+=150;skillCharge=Math.min(100,skillCharge+10);
+    floating('PERFECT  +150',x,formation().front,'#80ffed');
+  }
+  announce(summary.filter(Boolean).join('　'));
+  speak(wall.narrow?'次の赤い壁も見て！ 隊列ごと通れる側へ。':wall.x===0?'この先は分岐。広い道なら全員で通れるよ。':'最後のゲート！ 救出は合計110人までだよ。');
+  if(!lost||pass.reward)tone(900,.16,'triangle');
+}
+
 function makeLevel() {
   closeMission();missionPlayed=false;hitStop=0;shockwaves=[];
+  crossing=null;rowCenters.fill(x);
   lean=0;dragging=null;keys.clear();target=x;
   hits=combo=chainTime=0;
   objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
+  if(harborRun())harborCourse();
+  else standardCourse();
+  const hp = 4200 * (sector>=3?1.45:1) * (mode==="endless"?1.26**sector:1) * (1 + stage * .75);
+  objects.push({ type: 'boss', z: END, x: 0, hp, max: hp, species:stage });
+  if(mode==='rush'){objects=objects.slice(-1);objects[0].z=18;distance=137;}
+  $('stage').textContent = `${sector+1} · ${routes[sector%6]}`;
+  $('bossHud').hidden = true; document.body.classList.remove('boss-fight'); updateHud();
+}
+function standardCourse(){
   for (let i = 0; i < 5; i++) {
     const z = 20 + i * 25;
     const lane=sector<3?(i%2?.5:-.5):random()>.5?.5:-.5;
@@ -392,23 +525,20 @@ function makeLevel() {
   objects.push({type:'gate',z:134,...gatePair(5)});
   objects.push({ type: 'pickup', z: 53, x: -.5 });
   objects.push({ type: 'pickup', z: 103, x: .5 });
-  const hp = 4200 * (sector>=3?1.45:1) * (mode==="endless"?1.26**sector:1) * (1 + stage * .75);
-  objects.push({ type: 'boss', z: END, x: 0, hp, max: hp, species:stage });
-  if(mode==='rush'){objects=objects.slice(-1);objects[0].z=18;distance=137;}
-  $('stage').textContent = `${sector+1} · ${routes[sector%6]}`;
-  $('bossHud').hidden = true; document.body.classList.remove('boss-fight'); updateHud();
 }
-function start() {
+function start(fixedSeed) {
   if(endingTime!==null)showResult();
   enableSound(); stage = 0; count = 12; weapon = 1; fireRate = 1; shield = 0; score = 0; kills = 0;
   dailyDate=day();
-  seed=mode==='daily'?dailyDate:Math.floor(Math.random()*4294967296);
+  previousArrival=fixedSeed===runSeed?arrival:null;arrival=null;
+  seed=runSeed=mode==='daily'?dailyDate:fixedSeed??Math.floor(Math.random()*4294967296);
   sector=mode==='daily'?seed%6:entry;stage=sector%3;
   peakCount=bestCombo=evades=0;
   boost=1;shots=slow=0;laser=false;
   if(mode==='rush'){count=150;weapon=4;shield=50;}
   x = target = 0; shot = 0; skillCharge=50;overdrive=0; recruitPulse = 0; recruitFrom = 12; state = 'play'; paused = false; shake = flash = 0;
   document.body.classList.add('playing'); $('result').hidden = true; $('upgrade').hidden = true;
+  $('rescueOffer').hidden=true;
   if(mode!=='rush')radio('作戦開始。私についてきて！');
   $('pause').textContent = 'Ⅱ'; $('pausePanel').hidden = true; keys.clear(); makeLevel(); announce(routes[sector%6]); speak(mode==='rush'?'三連戦だよ！ 回避に集中して。':'私についてきて！ 光るゲートで仲間を増やそう。');
 }
@@ -491,6 +621,9 @@ function finish(win) {
   $('peakCount').textContent=peakCount+'人';
   $('bestCombo').textContent=bestCombo+' HIT';
   $('evades').textContent=evades+'回';
+  $('roadResult').hidden=mode!=='story';
+  $('arrival').textContent=arrivalText();
+  $('retryLabel').textContent=mode==='story'?'新しい道で挑戦':'もう一度挑戦';
   $('resultText').innerHTML = `<strong class="finalscore">${total.toLocaleString()}</strong><br>SECTOR ${sector+1} · 残り ${count}人 · 撃破 ${kills}体`;
   if(win&&(mode==='story'||mode==='rush')){
     $('result').hidden=true;$('ending').hidden=false;
@@ -512,6 +645,11 @@ function clearStage() {
   save();
   $('resultLabel').textContent='CLEAR · RANK '+grade;
   if(mode==='single'||mode==='daily'||(stage===2&&mode!=='endless'))return finish(true);
+  $('harborSummary').hidden=!harborRun();
+  $('rescueOffer').hidden=!harborRun()||missionPlayed;
+  $('firstArrival').textContent=arrivalText();
+  $('rescueReport').hidden=true;
+  $('toast').textContent='';
   document.querySelectorAll('[data-upgrade="speed"]').forEach(el=>{el.disabled=fireRate>=4;});
   state = 'upgrade'; overdrive=0;speak('ナイスラン！ 次の作戦に備えて強化を選ぼう。'); $('upgrade').hidden = false; $('clearStage').textContent = `SECTOR ${sector+1} CLEAR · RANK ${grade}`; updateHud();
   tone(1000, .4, 'triangle');
@@ -536,7 +674,8 @@ function pause() {
   if(!paused){speech?.cancel();music?.update(0,0);}
   paused = !paused; if(mission)missionHud(); $('pause').textContent = paused ? '▶' : 'Ⅱ'; $('pausePanel').hidden = !paused; updateHud();
 }
-$('start').onclick = ()=>{mode='story';entry=0;start();}; $('restart').onclick = start; $('pause').onclick = pause; $('resume').onclick = pause;
+$('start').onclick = ()=>{mode='story';entry=0;start();}; $('restart').onclick = ()=>start(); $('pause').onclick = pause; $('resume').onclick = pause;
+$('sameRoad').onclick=$('retryHarbor').onclick=()=>start(runSeed);
 $('sound').onclick = () => { enableSound(); muted = !muted;if(muted){speech?.cancel();music?.update(0,0);} $('sound').textContent = muted ? '音 OFF' : '音 ON'; $('sound').setAttribute('aria-pressed', String(!muted)); };
 document.querySelectorAll('[data-upgrade]').forEach(el => el.onclick = () => chooseUpgrade(el.dataset.upgrade));
 addEventListener('keydown', e => {
@@ -671,7 +810,9 @@ function updateBossHud(boss) {
 function updateBoss(boss,dt) {
   if(!boss.mode) {
     const dps=(count*.13+2)*(1+(weapon-1)*.45)*boost*(1+tier()*.06)*fireRate/.23;
-    boss.hp=boss.max=Math.max(boss.max,dps*15);
+    if(harborRun())arrival=count;
+    const scaling=harborRun() ? .35 : 1;
+    boss.hp=boss.max=boss.max+scaling*Math.max(0,dps*15-boss.max);
     radio(['巨獣接近！ ハサミに注意！','上から来るよ！ 炎を避けて！','最後の敵だよ。目を狙って！'][stage]);
     boss.mode='intro';boss.timer=1.7;boss.phase=1;boss.round=0;boss.armor=2;boss.armorDamage=0;boss.weakLane=0;
     boss.species??=stage;attack=null;announce('');speak(['ハサミが来る！ 両端が赤なら中央へ！','炎の返しに注意！ 二撃目まで見て！','目が開いた！ 赤くないレーンへ！'][stage]);tone(90,.5,'sawtooth');
@@ -755,12 +896,13 @@ function update(dt) {
   if (toastTime > 0) { toastTime -= dt; if (toastTime <= 0) $('toast').textContent = ''; }
   if (state !== 'play') return;
   if(mission){updateMission(dt);return;}
-  if(mode==='story'&&!missionPlayed&&distance>=57){enterMission();return;}
+  if(mode==='story'&&stage>0&&!missionPlayed&&distance>=57){enterMission();return;}
   overdrive=Math.max(0,overdrive-dt);
   const axis=Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));
   const previous=x;
   if(axis) target=x=clampLane(x+axis*dt*2.65*settings.sensitivity/100);
   else x+=(target-x)*(1-Math.exp(-24*dt));
+  if(harborRun())followSquad(dt);
   const velocity=(x-previous)/Math.max(dt,.001);
   lean+=(Math.max(-1,Math.min(1,velocity/2.65))-lean)*(1-Math.exp(-15*dt));
   const boss = objects.find(o => o.type === 'boss');
@@ -769,6 +911,11 @@ function update(dt) {
   for (const o of objects) {
     o.z -= speed * dt;
     if (o.done) continue;
+    if(o.type==='barrier'&&o.width){
+      crossBarrier(o);
+      if(state!=='play')return;
+      continue;
+    }
     if (o.type === 'gate' && o.z <= formation().front + .3) {
       applyGate(o);
       if (state !== 'play') return;
@@ -1012,7 +1159,7 @@ function drawObject(o) {
       label(gate.label?'BOOST':gate.m ? 'MULTIPLY' : gate.n > 0 ? 'RECRUIT' : 'DANGER', p.x, p.y - 88 * p.s, 10 * p.s, color);
     }
   } else if (o.type === 'barrier') {
-    box(o.x, o.z, .65, 1.4, 30, '#d45d67', '#ffb77a'); label('≋', p.x, p.y - 9 * p.s, 28 * p.s, '#402d40');
+    box(o.x, o.z, o.width||.65, .85, 38, '#e73b54', '#ffb77a'); label('×', p.x, p.y - 9 * p.s, 28 * p.s, '#fff');
   } else if (o.type === 'pickup') {
     box(o.x, o.z, .28, .7, 28 + Math.sin(time * 3) * 6, '#da9e32', '#ffe599'); label('↑', p.x, p.y - 35 * p.s, 30 * p.s, '#ffdd77');
   } else if (o.hp > 0 || o.mode==='dying') {
@@ -1028,7 +1175,7 @@ function draw3D(transition=0) {
   // Keep menu object identity stable; textures must not be rebuilt every frame.
   if(menu && !draw3D.preview) draw3D.preview=visible;
   const engine=window.crowd3D;
-  engine.render({transition,calm:settings.calm,endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
+  engine.render({transition,calm:settings.calm,endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(crossing?.size??n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
   ctx.clearRect(0,0,W,H);
   if(menu)return;
   for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,Math.min(22,W*.045),f.color);}ctx.globalAlpha=1;
@@ -1093,6 +1240,39 @@ function draw() {
   const vignette = ctx.createLinearGradient(0, 0, 0, H); vignette.addColorStop(0, '#090e2570'); vignette.addColorStop(.4, '#00000000'); vignette.addColorStop(1, '#050c2830'); ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
   if (flash) { ctx.fillStyle = `rgba(255,50,80,${flash})`; ctx.fillRect(0, 0, W, H); }
 }
+function showPassages(wall,point){
+  const z=wall.z;
+  const lo=wall.x-wall.width/2,hi=wall.x+wall.width/2;
+  const ground=(a,b,fill)=>{
+    const front=Math.max(0,z-6);
+    poly([point(a,z,.04),point(b,z,.04),point(b,front,.04),point(a,front,.04)],fill);
+  };
+  ground(lo,hi,'#ff264c50');
+  for(const side of [-1,1]){
+    const a=side<0?-1:hi,b=side<0?lo:1;
+    if(b-a<.1)continue;
+    const narrow=side===wall.narrow,mid=(a+b)/2;
+    const color=narrow?'#ffda78':'#70ffe6';
+    ground(a,b,color+'32');
+    const d=Math.min(.145,(b-a)*.24);
+    for(let i=0;i<3;i++){
+      const depth=z-1.4-i*1.65+(settings.calm?0:time*2%1);
+      if(depth<.7)continue;
+      for(const dx of [-d,d])line(point(mid+dx,depth-.7,.055),point(mid,depth,.055),color,3);
+    }
+    if(crossing||z<1)continue;
+    const pos=point(mid,z,1.65);
+    const selected=wall.narrow?rescueValue(wall,x)===(narrow?40:15):x>a&&x<b;
+    const text=wall.narrow?(narrow?'狭い +40':'広い +15'):'通過';
+    const width=wall.narrow?92:58;
+    const center=point(0,z,1.65).x;
+    const offset=side*Math.max(Math.abs(pos.x-center),width/2+3);
+    const px=Math.min(W-width/2-4,Math.max(width/2+4,center+offset));
+    ctx.fillStyle=selected?color:'#07172df5';ctx.beginPath();ctx.roundRect(px-width/2,pos.y-20,width,24,7);
+    ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
+    label((selected?'✓ ':'')+text,px,pos.y-3,13,selected?'#07172d':color);
+  }
+}
 function tacticalOverlay(){
   if(state!=='play'||mission)return;
   const engine=window.crowd3D;
@@ -1101,7 +1281,9 @@ function tacticalOverlay(){
   ctx.save();
   if(!boss?.mode){
     const gate=objects.find(o=>o.type==='gate'&&!o.done);
-    if(gate&&gate.z-formation().front<15){
+    const wall=objects.find(o=>o.width&&o.type==='barrier'&&!o.done);
+    if(wall&&wall.z<25&&(!gate||wall.z<gate.z))showPassages(wall,point);
+    else if(gate&&gate.z-formation().front<15){
       for(const side of [-1,1]){
         const option=side<0?gate.left:gate.right;
         const selected=(x<0?-1:1)===side;
