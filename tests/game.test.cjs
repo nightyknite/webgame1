@@ -6,7 +6,8 @@ test('all three stages can be cleared with upgrades and a complete result', () =
   g.run('start(1827)');
   for (let stage = 0; stage < 3; stage++) {
     // Choose safe gates, collect power-ups and dodge telegraphed attacks.
-    g.run(`for(let tick=0; tick<12000 && state==='play'; tick++) {
+    g.run(`for(let tick=0; tick<12000 && ['play','draft'].includes(state); tick++) {
+      if(state==='draft'){takePower(0);continue;}
       const gate=objects.find(o=>o.type==='gate'&&!o.done&&o.z>0&&o.z<8);
       const pickup=objects.find(o=>o.type==='pickup'&&!o.done&&o.z>0&&o.z<8);
       const barrier=objects.find(o=>o.type==='barrier'&&!o.done&&o.z>0&&o.z<4);
@@ -25,7 +26,7 @@ test('all three stages can be cleared with upgrades and a complete result', () =
       update(.02); if(tick%30===0) draw();
     }`);
     assert.equal(g.run('state'), stage === 2 ? 'end' : 'upgrade');
-    if(stage>0)assert.ok(g.run("objects.find(o=>o.type==='boss').round")>=1,'Normal fire should require more than one attack cycle');
+    assert.ok(g.run("objects.find(o=>o.type==='boss').armor")<2,'The run must reach a weak-point window');
     if (stage < 2) g.run(`chooseUpgrade('${stage ? 'speed' : 'power'}')`);
   }
   assert.equal(g.elements.resultTitle.textContent, '完全制覇！');

@@ -52,6 +52,38 @@ const crowdSphere=new THREE.SphereGeometry(1,10,7);
 const crowdLimb=new THREE.CapsuleGeometry(.5,1,3,6);
 const sharedGeometry=new Set([cube,sphere,capsule,jacket,boot,lock,fineSphere,crowdSphere,crowdLimb]);
 
+function createRoadEnemy(kind){
+  const model=createHuman({enemy:true});
+  if(!kind)return model;
+  const trim=new THREE.Group();
+  model.add(trim);model.userData.trim=trim;
+  if(kind==='guard'){
+    model.scale.setScalar(1.24);
+    for(const d of [-1,1]){
+      const panel=new THREE.Group();panel.position.set(d*.34,1,-.51);
+      panel.rotation.y=-d*.28;trim.add(panel);
+      box(panel,0x331733,[0,0,0],[.66,1.48,.15]);
+      box(panel,0xff6732,[0,0,-.09],[.59,1.38,.05]);
+      box(panel,0x542643,[0,.04,-.13],[.51,1.06,.05]);
+      for(const y of [-.23,.16])box(panel,0xffd77c,[0,y,-.17],[.53,.125,.02]).rotation.z=-d*.49;
+    }
+  }else if(kind==='seeker'){
+    for(const d of [-1,1]){
+      for(let i=0;i<3;i++){
+        const fin=mesh(trim,new THREE.ConeGeometry(.14,.92-i*.12,5),i===0?0xff3269:0xc52c6b,
+          [d*(.65-i*.08),1.69-i*.23,.2],[1,1,1]);
+        fin.rotation.z=-d*1.08;
+      }
+    }
+  }else if(kind==='prism'){
+    trim.position.y=2.72;
+    mesh(trim,new THREE.OctahedronGeometry(.44),0xffd342,[0,0,0],[.85,1.45,.85]);
+    mesh(trim,new THREE.TorusGeometry(.64,.04,6,32),0xfff0a4,[0,0,0],[1,1,1]).rotation.x=.68;
+    for(const d of [-1,1])ellipsoid(model,0xffda56,[d*.40,1.38,0],[.23,.21,.23]);
+  }
+  return model;
+}
+
 // Models face the route (-Z). Mina's adult proportions and outfit are distinct from the squad.
 export function createHuman({ captain = false, enemy = false, boss = false, variant = 0 } = {}) {
   const group = new THREE.Group();
@@ -620,6 +652,7 @@ export class WorldModel {
     }
     this.route=new Route(this.scene,this.road,this.moving);
     this.squad=new SquadBatch(this.scene);
+    this.echoes=[];
     this.mina=createHuman({captain:true});this.scene.add(this.mina);
     this.ring=new THREE.Mesh(new THREE.TorusGeometry(.55,.025,6,48),new THREE.MeshBasicMaterial({color:0xdac8ff}));this.ring.rotation.x=Math.PI/2;this.ring.position.y=.035;this.scene.add(this.ring);
     this.objectModels=new Map();this.withSigns=withSigns;this.stage=-1;
@@ -716,6 +749,21 @@ export class WorldModel {
     this.victory=(this.victory||0)+((s.victory?1:0)-(this.victory||0))*follow;
     this.mina.rotation.y=this.victory*Math.PI-lean*.32;
     this.mina.userData.animate(this.stride*10,true,this.pace,{victory:this.victory,lean,skin:s.skin,time:s.time,overdrive:s.overdrive});
+    while(this.echoes.length<(s.echoes?.length||0)){
+      const clone=createHuman({captain:true});
+      const glow=new THREE.MeshBasicMaterial({color:0xff94ee,transparent:true,opacity:.42,depthWrite:false});
+      clone.traverse(part=>{
+        if(part.isMesh){part.material=glow;part.castShadow=false;part.receiveShadow=false;}
+      });
+      this.scene.add(clone);this.echoes.push(clone);
+    }
+    this.echoes.forEach((clone,i)=>{
+      clone.visible=s.echoes?.[i]!=null&&s.count>0;
+      if(!clone.visible)return;
+      clone.userData.animate(this.stride*10+i,true,this.pace);
+      clone.position.set(s.echoes[i]*WORLD_WIDTH,.18+Math.sin(s.time*4+i)*.06,this.mina.position.z+.22);
+      clone.rotation.y=this.mina.rotation.y;
+    });
     if(!this.mina.userData.bones){
       this.mina.userData.arms[0].rotation.z=-2.65*this.victory;
       this.mina.userData.head.children[10].scale.y=s.victory?.042:s.flash?.03:.012;
@@ -733,7 +781,7 @@ export class WorldModel {
       if(!m){
         if(o.type==='gate') m=this.withSigns?gateModel(o):new THREE.Group();
         else if(o.type==='boss')m=createMonster(o.species??s.stage);
-        else if(o.type==='enemy')m=createHuman({enemy:true});
+        else if(o.type==='enemy')m=createRoadEnemy(o.kind);
         else {m=new THREE.Group();if(o.type==='barrier'){
           const w=o.width?o.width*WORLD_WIDTH:3.8;
           box(m,0x481732,[0,.5,0],[w,1,.64]);
@@ -756,7 +804,15 @@ export class WorldModel {
         m.userData.animate(s.time,o);
         m.scale.setScalar(1.18*(1-.7*(o.deathProgress||0)));
       }
-      else if(m.userData.animate){m.rotation.y=Math.PI;m.userData.animate(s.time*8);}
+      else if(m.userData.animate){
+        m.rotation.y=Math.PI;
+        if(!o.freeze)m.userData.animate(s.time*(o.kind==='seeker'?13:8));
+        else m.position.y=.04;
+        const trim=m.userData.trim;
+        if(o.kind==='prism')trim.rotation.y=s.time*3;
+        if(o.kind==='guard')trim.rotation.x=o.freeze?-1.2:0;
+        if(o.kind==='seeker')trim.rotation.y=o.freeze?0:Math.sin(s.time*11)*.22;
+      }
       if(o.type==='pickup'){m.rotation.y=s.time;m.position.y=.12+Math.sin(s.time*3)*.12;}
       m.position.y+=offset.y;
     }

@@ -115,7 +115,7 @@ function activateSkill() {
   speak('今がチャンス！ 全員、一斉射撃！'); announce('MINA · OVERDRIVE'); updateHud();
 }
 $('skill').onclick = activateSkill;
-function floating(text, px, z, color = '#b6ff76') { floats.push({ text, x: px, z, life: 1, color }); }
+function floating(text, px, z, color = '#b6ff76', group) { floats.push({ text, x: px, z, life: 1, color, group }); }
 // One formation definition drives both rendering and gate contact.
 function formation(n = count) {
   const columns = Math.min(16, Math.max(1, Math.ceil(Math.sqrt(n * 1.1))));
@@ -157,6 +157,62 @@ let peakCount=0,bestCombo=0,evades=0;
 let mode='story', entry=0, sector=0, seed=0, combo=0, chainTime=0, shots=0, boost=1, hits=0, slow=0;
 const harborRun=()=>mode==='story'&&sector===0;
 let runSeed=0, arrival=null, previousArrival=null;
+const powerCatalog=window.RushPowers;
+let powers=powerCatalog.create(0), fusionTime=0, draftRound=0;
+function openDraft(){
+  if(state!=='play'||mode!=='story'||mission||paused)return;
+  const pool=powers.draft();
+  if(!pool.length)return;
+  state='draft';dragging=null;keys.clear();target=x;
+  $('toast').textContent='';$('cut').hidden=true;
+  const {cards,family,icon}=powerCatalog;
+  $('draftStep').textContent='ABILITY SELECT　 0'+(++draftRound)+' / 04';
+  $('draftHint').textContent=powers.active.length?'装備中　'+powers.active.map(c=>c.name).join('  ·  '):'組み合わせで特殊進化。選んだ能力は作戦終了まで有効。';
+  pool.forEach((id,i)=>{
+    const c=cards[id],pair=family(id),other=pair.ids.find(k=>k!==id);
+    const match=powers.partner(id);
+    const button=$('pick'+i);
+    button.style.setProperty('--accent',c.color);
+    button.className=match?'match':'';
+    button.innerHTML=`<small>${match?'進化可能':c.type}<kbd>${i+1}</kbd></small>
+      <span class="sigil">${icon(id)}</span><strong>${c.name}</strong>
+      <span class="explain">${match?pair.effect:c.detail}</span>
+      <span class="recipe">${match?'◆ 今すぐ進化':'＋ '+cards[other].name+' で進化'}<b>${pair.name}</b></span>`;
+  });
+  $('draft').hidden=false; $('pick0').focus?.({preventScroll:true});
+  tone(710,.2,'triangle');
+}
+function takePower(i){
+  if(state!=='draft')return;
+  const selection=powers.take(i);
+  if(!selection)return;
+  const {id,fusion}=selection,card=powerCatalog.cards[id];
+  $('draft').hidden=true;state='play';
+  $('powers').hidden=false;
+  $('powers').innerHTML=powers.active.map(c=>`<span style="color:${c.color}">${c.name}</span>`).join('');
+  $('powerDetails').hidden=false;
+  $('powerDetails').innerHTML=powers.active.map(c=>`<div><b style="color:${c.color}">${c.name}</b>　${c.effect||c.detail}</div>`).join('');
+  speak(fusion?fusion.effect:card.detail);
+  if(fusion){
+    fusionTime=1.65;
+    const banner=$('fusion');
+    banner.hidden=false;banner.style.color=fusion.color;
+    banner.innerHTML='<small>◆ EVOLUTION ◆</small><b>'+fusion.name+'</b>';
+    if(!settings.calm)banner.animate?.([{opacity:0,scale:'.65'},{opacity:1,scale:'1.1',offset:.22},{scale:'1'}],{duration:450});
+    const pitch={storm:440,vortex:330,legion:523}[fusion.id];
+    for(const ratio of [1,1.25,1.5])tone(pitch*ratio,.6,'triangle',.045);
+    powerEffect(fusion.id,x,formation().front,1.15);
+    burst(x,formation().front,fusion.color,64);
+  }else{
+    announce('能力獲得　'+card.name);tone(970,.24,'triangle');
+  }
+  updateHud();
+}
+for(let i=0;i<3;i++)$('pick'+i).onclick=()=>takePower(i);
+function powerEffect(kind,px,z,duration=.36,tx=px,tz=z){
+  if(powers.fx.length>=32)powers.fx.shift();
+  powers.fx.push({kind,px,z,tx,tz,duration,life:duration});
+}
 function arrivalText(){
   if(arrival===null)return '';
   const delta=arrival-previousArrival;
@@ -215,6 +271,7 @@ function recruit(n){
   return extra;
 }
 function kill(enemy){
+  if(enemy.done)return;
   impact(enemy.x,enemy.z,'#ffb471',combo>=3?.026:0);
   enemy.done=true;
   kills++;combo=chainTime>0?combo+1:1;chainTime=6;
@@ -222,10 +279,21 @@ function kill(enemy){
   if(combo>=5)earn('chain');
   score+=150*Math.min(combo,5);skillCharge=Math.min(100,skillCharge+10);
   burst(enemy.x,enemy.z,'#ff9452',40);tone(100,.2,'sawtooth');shake=4;
-  floating(combo+' HIT ×'+Math.min(combo,5),enemy.x,enemy.z,'#ffe485');
+  // Simultaneous kills share one readout. Keep the rare drop visible through a cascade.
+  const showShield=enemy.kind==='prism'||floats.some(f=>f.group==='prize');
+  floats=floats.filter(f=>f.group!=='combo'&&f.group!=='prize'&&f.group!=='critical');
+  floating(combo+' HIT ×'+Math.min(combo,5)+(showShield?'　盾 +12':''),0,enemy.z,'#ffe485',showShield?'prize':'combo');
+  if(enemy.kind==='prism'){
+    shield+=12;score+=300;
+    powerEffect('prism',enemy.x,enemy.z,.55);
+  }
+  if(powers.has('growth'))powers.pending+=powers.has('legion')?4:2;
+  const blast=powers.has('burst');
+  if(blast)powerEffect('burst',enemy.x,enemy.z,.48);
+  const radius=powers.has('storm')?15:blast?10:6;
   for(const other of objects){
-    if(other.type!=='enemy'||other.done||other.hp<=0||Math.abs(other.z-enemy.z)>6)continue;
-    other.hp-=enemy.max*.65;
+    if(other.type!=='enemy'||other.done||other.hp<=0||Math.abs(other.z-enemy.z)>radius)continue;
+    other.hp-=enemy.max*(blast?1.25:.65);
     if(other.hp<=0)kill(other);
   }
 }
@@ -429,13 +497,13 @@ function harborCourse(){
   const side=()=>random()<.5?-1:1;
   gate(18,{n:28},{n:3,m:true,guard:8,label:'×3  盾+8'},'start');
   enemy(29,.5*side(),20);
-  objects.push({type:'barrier',z:37,x:0,width:.24});
+  objects.push({type:'barrier',z:37,x:0,width:.24,draft:true});
   objects.push({type:'pickup',z:46,x:.56*side()});
   gate(57,{n:45},{n:0,power:1,label:'LASER'},'fork');
   enemy(66,-.52,30);enemy(68,.52,26);
   const narrow=side();
   objects.push({type:'barrier',z:80,x:narrow*.265,width:.53,narrow});
-  objects.push({type:'barrier',z:99,x:-narrow*.5,width:1});
+  objects.push({type:'barrier',z:99,x:-narrow*.5,width:1,draft:true});
   objects.push({type:'pickup',z:109,x:.56*side()});
   gate(121,{n:50,rescue:110,label:'最大 +50'},{n:0,buff:1,label:'火力 ×2'});
   for(let i=0;i<3;i++){
@@ -501,11 +569,21 @@ function crossBarrier(wall){
 function makeLevel() {
   closeMission();missionPlayed=false;hitStop=0;shockwaves=[];
   crossing=null;rowCenters.fill(x);
+  powers.fx=[];powers.pending=0;
   lean=0;dragging=null;keys.clear();target=x;
   hits=combo=chainTime=0;
   objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
   if(harborRun())harborCourse();
   else standardCourse();
+  if(mode==='story'){
+    const enemies=objects.filter(o=>o.type==='enemy').sort((a,b)=>a.z-b.z);
+    for(const [i,kind] of [[1,'guard'],[2,'seeker'],[3,'prism'],[6,'seeker'],[7,'guard']]){
+      const o=enemies[i];
+      o.kind=kind;
+      o.max=o.hp=Math.ceil(o.hp*(stage?3:1.2));
+    }
+    if(stage>0)objects.find(o=>o.type==='gate'&&o.z===95).draft=true;
+  }
   const hp = 4200 * (sector>=3?1.45:1) * (mode==="endless"?1.26**sector:1) * (1 + stage * .75);
   objects.push({ type: 'boss', z: END, x: 0, hp, max: hp, species:stage });
   if(mode==='rush'){objects=objects.slice(-1);objects[0].z=18;distance=137;}
@@ -532,6 +610,8 @@ function start(fixedSeed) {
   dailyDate=day();
   previousArrival=fixedSeed===runSeed?arrival:null;arrival=null;
   seed=runSeed=mode==='daily'?dailyDate:fixedSeed??Math.floor(Math.random()*4294967296);
+  powers=powerCatalog.create(runSeed);fusionTime=draftRound=0;
+  for(const id of ['draft','powers','powerDetails','fusion','resultPowers'])$(id).hidden=true;
   sector=mode==='daily'?seed%6:entry;stage=sector%3;
   peakCount=bestCombo=evades=0;
   boost=1;shots=slow=0;laser=false;
@@ -612,6 +692,9 @@ function drawFireworks(){
   ctx.restore();
 }
 function finish(win) {
+  $('draft').hidden=$('powers').hidden=$('fusion').hidden=true;
+  $('resultPowers').hidden=!powers.active.length;
+  $('resultPowers').textContent=powers.active.map(c=>c.name).join('　·　');
   state = 'end'; overdrive=0; speak(win?'やったね！ みんなで突破できた！':'あと少し！ もう一度、一緒に挑戦しよう。'); updateHud(); $('bossHud').hidden = true; document.body.classList.remove('boss-fight');
   const total = score + count * 25;
   if (total > best) { best = total; try { localStorage.setItem('crowdrush-best', best); } catch {} }
@@ -680,6 +763,16 @@ $('sound').onclick = () => { enableSound(); muted = !muted;if(muted){speech?.can
 document.querySelectorAll('[data-upgrade]').forEach(el => el.onclick = () => chooseUpgrade(el.dataset.upgrade));
 addEventListener('keydown', e => {
   if(e.target?.tagName==='INPUT')return;
+  if(state==='draft'){
+    if(['1','2','3'].includes(e.key)){
+      e.preventDefault();if(!e.repeat)takePower(Number(e.key)-1);
+    }else if(e.key==='Tab'){
+      e.preventDefault();
+      const current=powers.offer.findIndex((_,i)=>$('pick'+i)===document.activeElement);
+      $('pick'+((current+(e.shiftKey?2:1))%3)).focus?.();
+    }
+    return;
+  }
   if(endingTime!==null&&['Escape',' ','Enter'].includes(e.key)){
     e.preventDefault();if(!e.repeat)showResult();return;
   }
@@ -847,15 +940,22 @@ function updateBoss(boss,dt) {
   } else if(boss.mode==='strike'&&boss.timer===0) {
     if(attack.kind==='sweep'&&!attack.followup) {
       const safe=BOSS_LANES.find(l=>!attack.lanes.includes(l));
-      attack={kind:'sweep',lanes:[safe],width:.3,timer:.95,total:.95,followup:true};
-      boss.mode='windup';boss.timer=.95;announce('返しの薙ぎ払い！ もう一度回避！');updateBossHud(boss);return;
+      const delay=powers.has('frost')?1.45:.95;
+      attack={kind:'sweep',lanes:[safe],width:.3,timer:delay,total:delay,followup:true};
+      boss.mode='windup';boss.timer=delay;announce('返しの薙ぎ払い！ もう一度回避！');updateBossHud(boss);return;
     }
-    attack=null;boss.mode='exposed';boss.windowLength=boss.timer=3.4;boss.weakLane=BOSS_LANES[boss.round%3];
+    attack=null;boss.mode='exposed';boss.windowLength=boss.timer=powers.has('vortex')?4.8:3.4;boss.weakLane=BOSS_LANES[boss.round%3];
+    if(powers.has('vortex'))powerEffect('vortex',boss.x,boss.z,.85);
     speak('コアが開いた！ 緑のレーンから一斉射撃！');announce('CORE EXPOSED · 弱点を狙え');
   } else if(boss.mode==='exposed'&&boss.timer===0) {
     boss.mode='cooldown';boss.timer=.75;boss.round++;
   } else if((boss.mode==='intro'||boss.mode==='cooldown')&&boss.timer===0) {
     attack=bossPattern(boss);boss.mode='windup';boss.timer=attack.total;
+    if(powers.has('frost')){
+      boss.timer+=.5;
+      attack.timer=attack.total=boss.timer;
+      powerEffect('frost',boss.x,boss.z,.65);
+    }
     boss.action=attack.kind;boss.perfect=false;
   }
   updateBossHud(boss);
@@ -870,7 +970,11 @@ function hitBoss(boss,bullet) {
     boss.armorDamage+=amount;
     if(boss.armorDamage>=boss.max*.18) {
       impact(boss.x,boss.z,'#6ffff1',.058);
-      boss.armor--;boss.armorDamage=0;boss.timer=Math.min(4,boss.timer+.4);boss.windowLength=Math.max(boss.windowLength||3.4,boss.timer);score+=200;skillCharge=Math.min(100,skillCharge+25);
+      boss.armor--;boss.armorDamage=0;boss.timer=Math.min(powers.has('vortex')?5.4:4,boss.timer+.4);boss.windowLength=Math.max(boss.windowLength||3.4,boss.timer);score+=200;skillCharge=Math.min(100,skillCharge+25);
+      if(powers.has('burst')){
+        boss.hp=Math.max(0,boss.hp-boss.max*.06);
+        powerEffect('burst',boss.x,boss.z,.6);
+      }
       burst(boss.x,boss.z,'#9ca9c2',35);shake=6;announce(`装甲破壊！ 残り ${boss.armor}`);tone(170,.3,'sawtooth');
     }
   }
@@ -881,8 +985,66 @@ function hitBoss(boss,bullet) {
   }
   if(boss.hp===0)updateBossHud(boss);
 }
+function advanceEnemy(o,dt){
+  o.freeze=Math.max(0,(o.freeze||0)-dt);
+  if(o.z>24||o.done)return;
+  if(powers.has('gravity')){
+    const strength=powers.has('vortex')?3.2:1.3;
+    o.x*=Math.exp(-strength*dt);
+    if(powers.has('vortex'))o.freeze=.3;
+  }
+  if(o.kind==='seeker'&&!o.freeze&&o.z>4){
+    o.x+=Math.max(-.42*dt,Math.min(.42*dt,x-o.x));
+    o.z-=dt*2.5;
+  }
+}
+function strikeEnemy(enemy,amount,originX){
+  if(enemy.done||enemy.hp<=0)return;
+  if(powers.has('frost')&&!enemy.freeze){
+    enemy.freeze=1.6;
+    powerEffect('frost',enemy.x,enemy.z,.45);
+  }
+  if(enemy.kind==='guard'&&!enemy.freeze&&Math.abs(originX-enemy.x)<.45)amount*=.24;
+  enemy.hp-=amount;enemy.hit=.08;
+  burst(enemy.x,enemy.z,enemy.freeze?'#91ebff':'#ffdc8d',2);
+  if(enemy.hp<=0)kill(enemy);
+}
+function echoPositions(){
+  if(!powers.has('echo'))return [];
+  const center=Math.max(-.62,Math.min(.62,x));
+  return powers.has('legion')?[center-.32,center+.32]:[center-.32];
+}
+function volley(enemy,critical){
+  const volleys=Math.min(7,Math.ceil(count/15));
+  const focus=powers.has('gravity')&&Math.abs(x)<.28;
+  const power=boost*(1+tier()*.06)*(critical?1.6:1)*(count*.13+2)*(1+(weapon-1)*.45)*(focus?1.4:1);
+  const shock=powers.has('arc')&&(powers.has('storm')||shots%3===0);
+  for(let i=0;i<volleys;i++){
+    bullets.push({x:x+(i-(volleys-1)/2)*.055,originX:x,z:1,enemy,critical:critical&&i===0,
+      damage:power/volleys,shock:shock&&i===0?power*.6:0});
+  }
+  for(const ghost of echoPositions()){
+    bullets.push({x:ghost,originX:x,z:1,enemy,damage:power*.25});
+    powerEffect('echo',ghost,formation().front+1,.21,enemy.x,enemy.z);
+  }
+  if(focus&&shots%3===0)powerEffect('gravity',0,enemy.z,.4);
+}
+function discharge(b){
+  const target=b.enemy;
+  powerEffect('arc',b.originX,formation().front+1,.24,target.x,target.z);
+  b.damage+=b.shock;
+  if(target.type==='boss')return;
+  let previous=target,remaining=2;
+  for(const other of objects){
+    if(other===target||other.type!=='enemy'||other.done||other.hp<=0||Math.abs(other.z-target.z)>10)continue;
+    powerEffect('arc',previous.x,previous.z,.28,other.x,other.z);
+    strikeEnemy(other,b.shock,b.originX);
+    previous=other;
+    if(--remaining===0)break;
+  }
+}
 function update(dt) {
-  if (paused) return;
+  if (paused||state==='draft') return;
   if(endingTime!==null){time+=dt;updateEnding(dt);return;}
   if(hitStop>0){hitStop-=dt;return;}
   shockwaves=shockwaves.filter(w=>(w.life-=dt)>0);
@@ -897,6 +1059,8 @@ function update(dt) {
   if (state !== 'play') return;
   if(mission){updateMission(dt);return;}
   if(mode==='story'&&stage>0&&!missionPlayed&&distance>=57){enterMission();return;}
+  if(fusionTime>0&&(fusionTime-=dt)<=0)$('fusion').hidden=true;
+  if(powers.fx.length)powers.fx=powers.fx.filter(f=>(f.life-=dt)>0);
   overdrive=Math.max(0,overdrive-dt);
   const axis=Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));
   const previous=x;
@@ -911,6 +1075,7 @@ function update(dt) {
   for (const o of objects) {
     o.z -= speed * dt;
     if (o.done) continue;
+    if(o.type==='enemy')advanceEnemy(o,dt);
     if(o.type==='barrier'&&o.width){
       crossBarrier(o);
       if(state!=='play')return;
@@ -939,11 +1104,10 @@ function update(dt) {
   shot -= dt;
   if (shot <= 0) {
     shot = Math.max(-dt,shot)+.23 / (fireRate*(overdrive>0?1.8:1));
-    const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < 32 && (o.type !== 'boss' || (o.mode && !['intro','dying'].includes(o.mode)))).sort((a, b) => a.z - b.z)[0];
+    const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < (o.kind?22:32) && (o.type !== 'boss' || (o.mode && !['intro','dying'].includes(o.mode)))).sort((a, b) => a.z - b.z)[0];
     if (enemy) {
       const critical=++shots%7===0;
-      const volleys = Math.min(7, Math.ceil(count / 15));
-      for (let i = 0; i < volleys; i++) bullets.push({ x: x + (i - (volleys - 1) / 2) * .055, originX:x, z: 1, enemy, critical:critical&&i===0, damage: boost*(1+tier()*.06)*(critical?1.6:1)*(count * .13 + 2) * (1 + (weapon - 1) * .45) / volleys });
+      volley(enemy,critical);
       tone(180 + weapon * 60, .035, 'square', .012);
     }
   }
@@ -952,13 +1116,23 @@ function update(dt) {
     if (b.z >= b.enemy.z) {
       b.dead = true;
       if (b.enemy.hp > 0 && !b.enemy.done) {
-        if(b.critical)floating('CRITICAL!',b.enemy.x,b.enemy.z,'#ffda71');
+        if(b.critical&&!floats.some(f=>f.group))floating('CRITICAL!',b.enemy.x,b.enemy.z,'#ffda71','critical');
+        if(b.shock)discharge(b);
         if(b.enemy.type==='boss') { hitBoss(b.enemy,b); continue; }
-        b.enemy.hp -= b.damage; b.enemy.hit = .08; burst(b.enemy.x, b.enemy.z, '#ffdc8d', 2);
-        if(b.enemy.hp<=0)kill(b.enemy);
+        strikeEnemy(b.enemy,b.damage,b.originX);
       }
     }
   }
+  // Joining mid-wall would invalidate the row indices used for collision.
+  if(powers.pending&&!crossing){
+    recruitFrom=count;recruitPulse=1;
+    recruit(count+powers.pending);
+    floating('+'+powers.pending+'人',x,formation().front,'#85ffab');
+    powerEffect('growth',x,formation().front,.48);
+    powers.pending=0;
+  }
+  const draft=objects.find(o=>o.draft&&o.done);
+  if(draft){draft.draft=false;openDraft();}
   objects.forEach(o => o.hit = Math.max(0, (o.hit || 0) - dt)); bullets = bullets.filter(b => !b.dead && b.z < 80); updateHud();
 }
 // Layered, shaded human silhouettes: articulated legs, uniform, face and equipment.
@@ -1175,7 +1349,7 @@ function draw3D(transition=0) {
   // Keep menu object identity stable; textures must not be rebuilt every frame.
   if(menu && !draw3D.preview) draw3D.preview=visible;
   const engine=window.crowd3D;
-  engine.render({transition,calm:settings.calm,endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(crossing?.size??n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
+  engine.render({echoes:echoPositions(),transition,calm:settings.calm,endingTime,lean,shake,sector,skin:book.skin||0,laser,flash,victory:state==="upgrade"||(state==="end"&&count>0&&(endingTime===null||endingTime>=6)),stage,time,distance:menu?time*2:distance,x:menu?0:x,count:n,members:squadMembers(n,menu?0:x),front:formation(crossing?.size??n).front,objects:menu?draw3D.preview:endingTime!==null?[]:objects,bullets,particles,attack,recruitPulse,recruitFrom,overdrive});
   ctx.clearRect(0,0,W,H);
   if(menu)return;
   for(const f of floats){const p=engine.screen(f.x,f.z,2+(1-f.life));ctx.globalAlpha=f.life;label(f.text,p.x,p.y,Math.min(22,W*.045),f.color);}ctx.globalAlpha=1;
@@ -1230,6 +1404,11 @@ function draw() {
     const p = project(e.x, e.z, 60);
     ctx.globalAlpha = e.life / .65; label(e.text, p.x, p.y - (1 - e.life / .65) * 65, 48 * p.s, '#ceff92'); ctx.globalAlpha = 1;
   }
+  for(const ghost of echoPositions()){
+    ctx.globalAlpha=.6;
+    runner(ghost,formation().front+.95,humanScale,'#ff89f1',time*10,true);
+    ctx.globalAlpha=1;
+  }
   if (shield && state === 'play') { const p = project(x, 0); ctx.strokeStyle = '#a6ffb0aa'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(p.x, p.y - 25, scale * .28, 50, 0, 0, 7); ctx.stroke(); }
   const p = project(state === 'menu' ? .1 : x, -.8);
   if(state!=='menu'&&endingTime===null){ctx.fillStyle = '#102438dd'; ctx.beginPath(); ctx.roundRect(p.x - 30, p.y + 10, 60, 30, 15); ctx.fill(); label(state === 'menu' ? '28' : String(count), p.x, p.y + 32, 21, '#b5f5ff');}
@@ -1273,12 +1452,65 @@ function showPassages(wall,point){
     label((selected?'✓ ':'')+text,px,pos.y-3,13,selected?'#07172d':color);
   }
 }
+function powerVisuals(point){
+  const badges={guard:['正面防御','#ffc083'],seeker:['追跡','#ff86a1'],prism:['盾 +12','#ffe97b']};
+  const occupied=[];
+  for(const o of objects){
+    if(o.type!=='enemy'||o.done||o.z>24||(!o.kind&&!o.freeze))continue;
+    const [text,color]=o.freeze&&o.kind!=='prism'?['凍結','#87f4ff']:badges[o.kind];
+    const p=point(o.x,o.z,o.kind==='prism'?3.6:2.8);
+    if(o.freeze){
+      const q=point(o.x,o.z,1.05),r=26*q.s;
+      poly(Array.from({length:6},(_,i)=>({x:q.x+Math.sin(i*Math.PI/3)*r,y:q.y+Math.cos(i*Math.PI/3)*r*1.4})),'#8feaff80');
+    }
+    const overlaps=q=>Math.abs(p.x-q.x)<64&&Math.abs(p.y-q.y)<23;
+    if(occupied.some(q=>q.text===text&&overlaps(q)))continue;
+    while(occupied.some(overlaps))p.y-=23;
+    occupied.push({x:p.x,y:p.y,text});
+    ctx.fillStyle='#08152dec';ctx.beginPath();ctx.roundRect(p.x-30,p.y-16,60,20,6);ctx.fill();
+    label(text,p.x,p.y-2,11,color);
+  }
+  if(settings.calm)return;
+  const colors={storm:'#ffdc65',legion:'#8af8ae',vortex:'#95ddff',prism:'#ffe481'};
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  for(const f of powers.fx){
+    const t=1-f.life/f.duration,kind=f.kind;
+    const color=colors[kind]||powerCatalog.cards[kind].color;
+    const a=point(f.px,f.z,1.2);
+    ctx.globalAlpha=1-t*t;ctx.shadowBlur=8;ctx.shadowColor=color;
+    if(kind==='echo'||kind==='arc'){
+      const b=point(f.tx,f.tz,1.2);
+      ctx.beginPath();ctx.moveTo(a.x,a.y);
+      for(let i=1;i<9;i++){
+        const dx=kind==='arc'?Math.sin(i*11+Math.floor(t*5))*9:0;
+        ctx.lineTo(a.x+(b.x-a.x)*i/9+dx,a.y+(b.y-a.y)*i/9);
+      }
+      ctx.lineTo(b.x,b.y);
+      ctx.lineWidth=kind==='arc'?4:2;ctx.strokeStyle=color;ctx.stroke();
+      ctx.lineWidth=1;ctx.strokeStyle='#fff';ctx.stroke();
+      continue;
+    }
+    const radius=Math.min(W,H)*a.s*(f.duration>=1?.30:.16);
+    const inward=kind==='gravity'||kind==='vortex';
+    const r=radius*(inward?1-t:.15+t);
+    ctx.lineWidth=2;ctx.strokeStyle=color;
+    ctx.beginPath();ctx.arc(a.x,a.y,r,0,Math.PI*2);ctx.stroke();
+    for(let i=0;i<8;i++){
+      const angle=i*Math.PI/4+(inward?5*t:t);
+      const edge=angle+(inward?.72:0);
+      line({x:a.x+Math.cos(angle)*r,y:a.y+Math.sin(angle)*r},
+        {x:a.x+Math.cos(edge)*r*.62,y:a.y+Math.sin(edge)*r*.62},color,3);
+    }
+  }
+  ctx.restore();
+}
 function tacticalOverlay(){
   if(state!=='play'||mission)return;
   const engine=window.crowd3D;
   const point=(px,z,h=0)=>engine?engine.screen(px,z,h):project(px,z,h*46);
   const boss=objects.find(o=>o.type==='boss');
   ctx.save();
+  powerVisuals(point);
   if(!boss?.mode){
     const gate=objects.find(o=>o.type==='gate'&&!o.done);
     const wall=objects.find(o=>o.width&&o.type==='barrier'&&!o.done);

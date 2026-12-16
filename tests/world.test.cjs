@@ -129,3 +129,22 @@ test('harbor walls match their collision widths and portrait view contains the s
    assert.ok(px>=0&&px<=390);
  }
 });
+
+test('special enemies have distinct animated parts, and echoes leave with the build',async()=>{
+  const {WorldModel}=await modulePromise;
+  const world=new WorldModel({withSigns:false});
+  world.resize(1100,750);
+  const s=state(40);
+  s.objects=['guard','seeker','prism'].map((kind,i)=>({type:'enemy',kind,x:.4*(i-1),z:16+i,hp:20,max:20}));
+  s.echoes=[-.32,.32];world.update(s);
+  const [guard,seeker,prism]=s.objects.map(o=>world.objectModels.get(o).userData.trim);
+  assert.equal(guard.children.length,2);
+  assert.equal(seeker.children.length,6);
+  assert.equal(prism.children.length,2);
+  assert.equal(world.echoes.filter(m=>m.visible).length,2);
+  const angle=prism.rotation.y;
+  s.objects[0].freeze=1;s.time+=.3;s.echoes=[];world.update(s);
+  assert.ok(guard.rotation.x<0);
+  assert.notEqual(prism.rotation.y,angle);
+  assert.equal(world.echoes.filter(m=>m.visible).length,0);
+});
