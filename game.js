@@ -134,7 +134,7 @@ function slot(i,n,center,f){
   if(i===0)return {index:0,x:center,z:f.front+.95};
   const row=Math.floor(i/f.columns);
   const first=Math.max(1,row*f.columns), size=Math.min(n,(row+1)*f.columns)-first;
-  const running=state==='play'&&harborRun();
+  const running=state==='play'&&mode==='story';
   const follow=running?rowCenters[f.rows-1-row]:center;
   // At the edge, small squads tuck in row by row. A late turn leaves the tail exposed.
   const tuck=running?Math.max(0,Math.min(1,(Math.abs(follow)-.54)/.21,(80-n)/40)):0;
@@ -351,13 +351,15 @@ function closeMission(){
 function enterMission(){
   radio(['囲まれた！ みんな、私のそばに！','乗って！ ここからは車で行くよ！','接続完了。巨神、起動！'][stage]);
   missionPlayed=true;
-  mission=new window.RushMission(stage,count);
+  mission=new window.RushMission(stage,count,powers);
   dragging=null;keys.clear();lean=0;
   $('toast').textContent='';$('cut').hidden=true;
   document.body.classList.add('in-mission');
   $('mission').hidden=false;
+  $('fusion').hidden=true;fusionTime=0;
   $('missionTitle').textContent=mission.title;
   $('missionHint').textContent=mission.hint;
+  $('missionPower').textContent=mission.passive;
   tone(620,.4);
   missionHud();
 }
@@ -376,7 +378,10 @@ function updateMission(dt){
   score+=e.score;kills+=e.kills;
   if(e.rescue)recruit(count+e.rescue);
   mission.squad=count;
-  if(e.score)tone(stage===2?990:660,.08,'sine',.018);
+  if(e.jump){
+    if(!settings.calm)slow=.24;
+    tone(1150,.23,'triangle');
+  }else if(e.score)tone(stage===2?990:660,.08,'sine',.018);
   if(e.loss){
     damage(e.loss);
     if(state!=='play'){closeMission();return;}
@@ -392,13 +397,14 @@ function updateMission(dt){
       $('rescueReport').hidden=false;$('upgrade').hidden=false;
       return;
     }
-    const success=stage!==2||mission.points>=mission.goal;
-    const bonus=mission.points*(stage===1?2:3);
+    const success=stage===1?mission.jumps>0:mission.points>=mission.goal;
+    const bonus=mission.points*(stage===1?2:3)+mission.jumps*5;
     shield+=bonus;
     if(success){score+=500;skillCharge=100;}
+    const report=stage===1?'ジャンプ '+mission.jumps+'回':mission.points*mission.troops+'体撃破';
     closeMission();updateHud();
-    announce((success?'任務達成':'時間切れ')+' · 盾 +'+bonus);
-    speak(success?'合流成功！ このまま突破しよう。':'残りのコアは任せて。先へ進もう！');
+    announce(report+' · 盾 +'+bonus);
+    speak(success?'合流成功！ このまま突破しよう。':'まだ走れるよ！ 態勢を立て直そう。');
   }
 }
 function drawMission(){
@@ -412,7 +418,7 @@ function drawMission(){
     return;
   }
   const webgl=window.crowd3D?.mission;
-  if(webgl)webgl(m,size,W,H);
+  if(webgl)webgl(m,size,W,H,settings.calm);
   else {ctx.fillStyle='#0a122c';ctx.fillRect(0,0,W,H);}
   ctx.translate(W/2,cy);
   ctx.scale(r,r);
@@ -429,16 +435,45 @@ function drawMission(){
       line({x:-1,y:i/5},{x:1,y:i/5},'#486691',.005);
     }
     if(m.kind===1)for(const x of [-.31,.31])for(let i=-5;i<5;i++)ctx.fillRect(x,i*.2+m.road%.2,.016,.12);
-    if(m.kind===2){ctx.fillStyle='#96a6de';ctx.fillRect(-.18,.72,.36,.26);}
-    else circle(m.x,m.y,.078,accent,0);
+    if(m.kind===2){
+      m.ranks((i,x,y)=>circle(x,y,.02,'#ff6380',0));
+      circle(0,0,.145,'#7879ab',0);circle(0,0,.088,'#aafff6',0);
+    }
+    else if(m.kind===0)circle(m.x,m.y,.078,accent,0);
   }
   ctx.strokeStyle=accent+'77';ctx.lineWidth=.008;ctx.strokeRect(-1,-1,2,2);
   for(const u of m.units){
+    if(u.ramp){
+      const y=u.y;
+      if(!webgl){
+        ctx.fillStyle='#08071b';ctx.fillRect(-1,y-.48,2,.42);
+        ctx.fillStyle='#116e84';ctx.fillRect(u.x-.26,y-.08,.52,.28);
+      }
+      for(const dy of [-.48,-.065]){
+        line({x:-1,y:y+dy},{x:1,y:y+dy},'#ff663f',.022);
+      }
+      for(const dx of [-m.rampRadius,m.rampRadius]){
+        line({x:u.x+dx,y:y-.08},{x:u.x+dx,y:y+.19},'#6affe8',.018);
+        for(let i=0;i<3;i++){
+          const py=y+.05*i;
+          line({x:u.x+dx*.43,y:py+.04},{x:u.x,y:py},'#c6fff8',.021);
+        }
+      }
+      if(!u.passed){
+        circle(u.x,y-.25,.18,'#092339',0);
+        label('JUMP',u.x,y-.227,.078,'#8effee');
+      }
+      continue;
+    }
     const color=u.good?'#51ffdc':'#ff5679';
     if(!webgl)circle(u.x,u.y,m.kind===1?.105:.055,color,0);
     if(m.kind===2){
-      circle(u.x,u.y,.24,'#ffda8044');
-      circle(u.x,u.y,.18,'#ff5978',.016,Math.PI*2*u.ttl/3.6);
+      const urgent=u===m.units[0],tint=urgent?'#ff6c89':'#c0d1ff';
+      if(urgent)line({x:0,y:0},u,'#ff5477a0',.022);
+      circle(u.x,u.y,.117,'#120e29dd',0);
+      circle(u.x,u.y,.117,tint,urgent?.016:.008,Math.PI*2*u.ttl/u.limit);
+      if(u.charge)circle(u.x,u.y,.135,'#7affdc',.02,u.charge*Math.PI*2);
+      label(Math.ceil(u.ttl)+'',u.x,u.y+.037,.112,tint);
     }else if(m.kind===1&&u.good){
       line({x:u.x-.045,y:u.y},{x:u.x+.045,y:u.y},'#fff',.022);
       line({x:u.x,y:u.y-.045},{x:u.x,y:u.y+.045},'#fff',.022);
@@ -451,31 +486,62 @@ function drawMission(){
     circle(w.x,w.y,.36*w.ttl/1.9,'#fff6eb',.009);
   }
   if(m.kind===1){
-    ctx.fillStyle='#0a1424';ctx.fillRect(-.66,1.035,1.32,.038);
-    ctx.fillStyle='#ff5679';ctx.fillRect(-.66,1.035,1.32*(m.pursuit||0),.038);
+    const lift=Math.sin(m.jump/.68*Math.PI);
+    const carY=m.y-lift*.18;
+    if(!webgl){
+      for(const [x,y,tint] of [[m.x*.8,1.16-m.pursuit*.36,'#ff5970'],[m.x,carY,'#66faff']]){
+        ctx.fillStyle=tint;ctx.fillRect(x-.1,y-.14,.2,.28);
+        ctx.fillStyle='#17355b';ctx.fillRect(x-.08,y-.09,.16,.12);
+        ctx.fillStyle='#d9fcff';ctx.fillRect(x-.065,y+.075,.13,.038);
+      }
+    }
+    for(const side of [-1,1]){
+      const px=side*.935;
+      ctx.fillStyle='#081632';ctx.fillRect(px-.03,-.81,.06,1.62);
+      ctx.fillStyle='#ff5679';ctx.fillRect(px-.017,.8-1.6*m.pursuit,.034,1.6*m.pursuit);
+      if(!settings.calm&&m.boost)for(let i=0;i<9;i++){
+        const y=((i*.227+m.road*2.6)%2)-1;
+        line({x:px*.935,y},{x:px*.935,y:y+.13},'#6ffff5aa',.009);
+      }
+    }
+    if(m.jump){
+      circle(m.x,carY,.135+lift*.05,'#70fff9',.012);
+      label('JUMP  +400',m.x,carY-.28,.085,'#9bffda');
+    }
     if(m.boost){
-      for(const d of [-1,1])line({x:m.x+d*.075,y:m.y+.13},{x:m.x+d*.075,y:m.y+.33},'#61fffc',.036);
+      for(const d of [-1,1])line({x:m.x+d*.075,y:carY+.13},{x:m.x+d*.075,y:carY+.33},'#61fffc',.036);
     }
   }
   if(m.kind===2){
-    for(const side of [-1,1])line({x:side*.16,y:.72},{x:m.x,y:m.y},m.charge?'#fff5a3':'#ffe89b55',m.charge?.016:.005);
-    circle(m.x,m.y,.105,accent);
-    circle(m.x,m.y,.13,'#7affdc',.021,m.charge*Math.PI*2);
-    circle(m.x,m.y,.014,'white',0);
+    const aim=m.lock||m;
+    line({x:0,y:0},aim,m.lock?'#fff5a3':'#ffe89b77',m.lock?.02:.009);
+    circle(m.x,m.y,m.lockRadius,accent,.009);
+    if(!m.lock)circle(m.x,m.y,.02,'white',0);
   }else if(m.kind===0){
     circle(m.x,m.y,.112,accent);
     if(m.pulse)circle(m.x,m.y,.36+.10*m.pulse,'#7afaff44');
   }
   for(const f of m.fx){
     ctx.globalAlpha=f.life/.32;
-    if(f.beam&&m.kind===0)line({x:f.ox,y:f.oy},f,f.color,.015);
+    if(f.beam)line({x:f.ox,y:f.oy},f,f.color,.015);
     circle(f.x,f.y,.04+(.32-f.life)*.56,f.color,.022);
+    if(f.blast&&!settings.calm)for(let i=0;i<m.troops;i++){
+      const d=(.32-f.life)*(.5+i%5*.18),a=i*2.4;
+      circle(f.x+d*Math.cos(a),f.y+d*Math.sin(a),.015,i%2?'#ff737c':'#ffef8a',0);
+    }
   }
   ctx.restore();
+  if(m.lossTime){
+    const y=cy-r+22;
+    ctx.fillStyle='#4d102aee';ctx.fillRect(W/2-62,y-18,124,26);
+    label('被弾　−'+m.loss,W/2,y,14,'#ffced1');
+  }
   if(H>W*1.5&&m.time>=0){
     const title=['S U R V I V E','C H A S E','T I T A N'][m.kind];
     label(title,W/2,cy-r-46,21,accent);
-    label(['敵を倒すと報酬アップ · 被弾で報酬ダウン','赤ゲージ満タンで追手が接触','制限時間内にコアを8個破壊'][m.kind],W/2,cy+r+50,12,'#e0f5ff');
+    const lineY=m.kind===1?Math.min(H-75,cy+r+110):cy+r+50;
+    if(m.kind===1){ctx.fillStyle='#08162dee';ctx.fillRect(W/2-155,lineY-19,310,28);}
+    label(['敵を倒すと報酬アップ · 被弾で報酬ダウン','水色の＋で救援・加速　/　赤ゲージ満タンで接触','数字は突入までの秒数　/　タップか移動キーで照準'][m.kind],W/2,lineY,12,'#e0f5ff');
   }
   if(m.time<0){
     const wipe=Math.max(0,(-m.time-1.32)/.54);
@@ -562,10 +628,47 @@ function crossBarrier(wall){
     floating('PERFECT  +150',x,formation().front,'#80ffed');
   }
   announce(summary.filter(Boolean).join('　'));
-  speak(wall.narrow?'次の赤い壁も見て！ 隊列ごと通れる側へ。':wall.x===0?'この先は分岐。広い道なら全員で通れるよ。':'最後のゲート！ 救出は合計110人までだよ。');
+  if(stage>0)speak(!missionPlayed?(stage===1?'道路が崩れる！ 車でジャンプ台を狙って。':'巨神で包囲を破ろう。赤い数字が小さい敵から！'):'後ろの列まで抜けたよ。次の進路を選ぼう！');
+  else speak(wall.narrow?'次の赤い壁も見て！ 隊列ごと通れる側へ。':wall.x===0?'この先は分岐。広い道なら全員で通れるよ。':'最後のゲート！ 救出は合計110人までだよ。');
   if(!lost||pass.reward)tone(900,.16,'triangle');
 }
 
+// Keep a full formation between walls and gates so a new draft or mission
+// never changes the size of a column that is still crossing.
+function lateCourse(){
+  const side=random()<.5?-1:1;
+  const gate=(z,a,b,draft=false)=>{
+    const [left,right]=random()<.5?[a,b]:[b,a];
+    objects.push({type:'gate',z,left,right,draft});
+  };
+  const flank=(z,dir,width=1)=>objects.push({type:'barrier',z,x:dir*(1-width/2),width});
+  const wave=(z,lanes,hp)=>lanes.forEach((lane,i)=>{
+    objects.push({type:'enemy',z:z+1.5*i,x:lane*side*.57,hp,max:hp});
+  });
+  if(stage===1){
+    gate(18,{n:38},{n:0,power:1,label:'LASER'});
+    wave(24,[1,-1],46);
+    flank(34,side);
+    gate(52,{n:0,guard:35,label:'盾 +35'},{n:0,buff:.3,label:'火力 +30%'});
+    wave(73,[-1,1,0],58);
+    gate(79,{n:55},{n:0,power:2,label:'NOVA +2'},true);
+    flank(96,-side,.9);
+    flank(113,side,.9);
+    gate(132,{n:35},{n:0,buff:.5,label:'火力 +50%'});
+    wave(130,[0,-1,1],74);
+  }else{
+    gate(18,{n:65},{n:0,buff:.5,label:'火力 +50%'},true);
+    wave(23,[1,0,-1],86);
+    flank(35,-side);
+    gate(53,{n:0,guard:45,label:'盾 +45'},{n:0,power:2,label:'NOVA +2'});
+    wave(74,[-1,0,1,0],95);
+    gate(83,{n:75},{n:0,buff:.5,label:'火力 +50%'});
+    flank(101,side);
+    objects.push({type:'pickup',z:111,x:side*.58});
+    gate(129,{n:0,heal:true,label:'全回復'},{n:0,power:2,label:'NOVA +2'});
+    wave(125,[1,-1,0,1,-1],110);
+  }
+}
 function makeLevel() {
   closeMission();missionPlayed=false;hitStop=0;shockwaves=[];
   crossing=null;rowCenters.fill(x);
@@ -574,6 +677,7 @@ function makeLevel() {
   hits=combo=chainTime=0;
   objects = []; bullets = []; particles = []; floats = []; gateEchoes = []; distance = 0; attack = null;
   if(harborRun())harborCourse();
+  else if(mode==='story')lateCourse();
   else standardCourse();
   if(mode==='story'){
     const enemies=objects.filter(o=>o.type==='enemy').sort((a,b)=>a.z-b.z);
@@ -582,8 +686,8 @@ function makeLevel() {
       o.kind=kind;
       o.max=o.hp=Math.ceil(o.hp*(stage?3:1.2));
     }
-    if(stage>0)objects.find(o=>o.type==='gate'&&o.z===95).draft=true;
   }
+  if(mode==='story'&&stage>0)speak(stage===1?'高速区間だよ！ 赤い壁の反対側へ早めに寄って。':'最終決戦！ 巨神を起動して包囲網を破ろう。');
   const hp = 4200 * (sector>=3?1.45:1) * (mode==="endless"?1.26**sector:1) * (1 + stage * .75);
   objects.push({ type: 'boss', z: END, x: 0, hp, max: hp, species:stage });
   if(mode==='rush'){objects=objects.slice(-1);objects[0].z=18;distance=137;}
@@ -778,7 +882,8 @@ addEventListener('keydown', e => {
   }
   if(['1','2','3'].includes(e.key)&&!e.repeat){
     const index=Number(e.key)-1;
-    if(mission)selectPerk(index);
+    if(mission?.kind===1&&!paused)mission.tx=BOSS_LANES[index];
+    else if(mission)selectPerk(index);
     else selectLane(index);
   }
   if(!paused&&mission&&['arrowup','arrowdown','w','s'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase());}
@@ -799,7 +904,7 @@ canvas.addEventListener('pointerdown', e => {
   const touch=e.pointerType==='touch';
   dragging={id:e.pointerId,px:e.clientX,origin:x,touch,moved:false};
   if(mission){
-    dragging.py=e.clientY;
+    dragging.startX=e.clientX;dragging.py=e.clientY;
     if(stage===2){
       mission.tx=mission.ty=0;
       mission.move((e.clientX-W/2)*2/arenaSize(),(e.clientY-H*.53)*2/arenaSize());
@@ -812,6 +917,7 @@ canvas.addEventListener('pointermove', e => {
   if(!dragging||(e.pointerId!=null&&e.pointerId!==dragging.id))return;
   const dx=e.clientX-dragging.px;
   if(mission){
+    if(Math.abs(e.clientX-dragging.startX)>4)dragging.moved=true;
     const sensitivity=(stage===2?2:2.7*settings.sensitivity/100)/arenaSize();
     mission.move(dx*sensitivity,(e.clientY-dragging.py)*sensitivity);
     dragging.px=e.clientX;dragging.py=e.clientY;return;
@@ -825,6 +931,7 @@ canvas.addEventListener('pointermove', e => {
 });
 function release(e){
   if(!dragging||(e?.pointerId!=null&&dragging.id!==e.pointerId))return;
+  if(mission?.kind===1&&e?.type==='pointerup'&&!dragging.moved)mission.tx=nearestLane((e.clientX-W/2)*2/arenaSize());
   if(!mission&&e?.type==='pointerup'&&dragging.touch&&!dragging.moved)target=clampLane(aimAt(e.clientX));
   dragging=null;
 }
@@ -843,7 +950,25 @@ function bossPattern(boss) {
   else { const safe=BOSS_LANES[(boss.round+1)%3]; lanes=BOSS_LANES.filter(l=>l!==safe); }
   return {kind,lanes,width:.30,timer:boss.phase===3?.95:boss.phase===2?1.15:1.4,total:boss.phase===3?.95:boss.phase===2?1.15:1.4};
 }
-const ATTACK_NAMES={slam:'クラッシュクロー',pincer:'ツインクラッシャー',breath:'灼熱ブレス',sweep:'テイルスイープ',nova:'ヴォイドノヴァ'};
+function ultimate(boss,step=0){
+  const dragon=boss.species===1;
+  const sequence=dragon?[0,2]:[2,1,0];
+  const side=boss.mirror?-1:1;
+  const lanes=BOSS_LANES.filter(l=>l!==BOSS_LANES[sequence[step]]*side);
+  const total=(step?dragon?1.18:.96:1.6)+(powers.has('frost')?.5:0);
+  return {kind:dragon?'inferno':'eclipse',lanes,width:.3,timer:total,total,
+    step,steps:sequence.length,followup:step>0};
+}
+function awaken(boss){
+  boss.awake=true;boss.mode='transform';boss.timer=1.35;
+  boss.hp=boss.max*.5;boss.phase=2;boss.perfect=false;
+  boss.mirror=x<0;attack=null;
+  const color=boss.species===1?'#ffae57':'#dd9fff';
+  impact(boss.x,boss.z,color,.07);burst(boss.x,boss.z,color,55);
+  tone(135,.6,'sawtooth');tone(270,.5,'triangle');
+  updateBossHud(boss);
+}
+const ATTACK_NAMES={inferno:'紅蓮双翼',eclipse:'皆既月食',slam:'クラッシュクロー',pincer:'ツインクラッシャー',breath:'灼熱ブレス',sweep:'テイルスイープ',nova:'ヴォイドノヴァ'};
 function selectLane(i){
   if(state!=='play'||paused||$('bossHud').hidden||mission)return;
   dragging=null;
@@ -862,21 +987,22 @@ function updateBossHud(boss) {
   const here=nearestLane(x);
   const danger=wind&&attack?.lanes.includes(here);
   setLabel('bossName',BOSS_NAMES[boss.species??stage]);
-  setLabel('bossPhase',`P${boss.phase}　装甲 ${boss.armor}/2`);
+  setLabel('bossPhase',(boss.awake?'覚醒':'P'+boss.phase)+'　装甲 '+boss.armor+'/2');
   setLabel('bossSquad',`${count}人　盾 ${shield}`);
   setLabel('hpPct',Math.ceil(pct)+'%');
   $('bossHealth').style.width=pct+'%';
-  const name=attack?.followup?'返しの薙ぎ払い':ATTACK_NAMES[attack?.kind]||'攻撃予告';
+  const name=attack?.steps?ATTACK_NAMES[attack.kind]+'　'+(attack.step+1)+' / '+attack.steps:attack?.followup?'返しの薙ぎ払い':ATTACK_NAMES[attack?.kind]||'攻撃予告';
   const locked=exposed&&here===boss.weakLane;
   const hint={
+    transform:boss.species===1?'第二形態　左右を焼く連続ブレス！':'第二形態　安全なレーンが順に移動する！',
     intro:'レーンを選んで回避　/　移動キー・1〜3でも操作',
     windup:danger?(boss.timer<=.3?'今だ！　直前回避':'危険！　安全なレーンへ移動'):'安全圏　そのまま回避',
-    strike:boss.perfect?'コア攻撃 ×1.5　/　援護 +25':boss.dodgeText,
-    exposed:locked?'コアを捕捉！ 弱点に命中':'◆ コアのレーンに移動して反撃',
+    strike:boss.perfect?(boss.multiform?'直前回避！ 次のコア初撃でHPをさらに5%削る':'コア攻撃 ×1.5　/　援護 +25'):boss.dodgeText,
+    exposed:boss.fracture>0?'部位破壊！ 必殺技の威力が低下':locked?'コアを捕捉！ 弱点に命中':'◆ コアのレーンに移動して反撃',
     cooldown:'残り0.3秒で回避すると反撃が1.5倍',dying:'撃破！'
   };
   setLabel('bossHint',hint[boss.mode]||'');
-  setLabel('callout',wind?name:strike?boss.dodgeText:exposed?(boss.perfect?'反撃強化 ×1.5':'コア開放'):boss.mode==='dying'?'制圧完了':'レーン選択');
+  setLabel('callout',boss.mode==='transform'?'覚醒　/　必殺技に注意':wind?name:strike?boss.dodgeText:exposed?(boss.perfect?'反撃強化 ×1.5':'コア開放'):boss.mode==='dying'?'制圧完了':'レーン選択');
   setLabel('clock',wind||exposed?boss.timer.toFixed(1)+' 秒':'');
   const percent=wind?boss.timer/(attack?.total||1.4):exposed?boss.timer/(boss.windowLength||3.4):0;
   $('windowBar').style.width=Math.min(100,100*percent)+'%';
@@ -908,14 +1034,21 @@ function updateBoss(boss,dt) {
     boss.hp=boss.max=boss.max+scaling*Math.max(0,dps*15-boss.max);
     radio(['巨獣接近！ ハサミに注意！','上から来るよ！ 炎を避けて！','最後の敵だよ。目を狙って！'][stage]);
     boss.mode='intro';boss.timer=1.7;boss.phase=1;boss.round=0;boss.armor=2;boss.armorDamage=0;boss.weakLane=0;
+    boss.multiform=mode==='story'&&stage>0;
     boss.species??=stage;attack=null;announce('');speak(['ハサミが来る！ 両端が赤なら中央へ！','炎の返しに注意！ 二撃目まで見て！','目が開いた！ 赤くないレーンへ！'][stage]);tone(90,.5,'sawtooth');
   }
   boss.timer=Math.max(0,boss.timer-dt);
+  boss.fracture=Math.max(0,(boss.fracture||0)-dt);
   boss.phase=boss.hp/boss.max<.32?3:boss.hp/boss.max<.65?2:1;
   boss.x=Math.sin(time*.5)*.08;
   if(boss.mode==='dying') {
     boss.deathProgress=1-boss.timer/1.6;
     if(boss.timer===0) {clearStage();return;}
+  } else if(boss.mode==='transform'){
+    if(!boss.timer){
+      attack=ultimate(boss);boss.mode='windup';boss.timer=attack.total;
+      boss.action=attack.kind;
+    }
   } else if(boss.mode==='windup') {
     const danger=attack.lanes.includes(nearestLane(x));
     if(danger)attack.lastDanger=boss.timer;
@@ -925,12 +1058,14 @@ function updateBoss(boss,dt) {
       const hit=danger;
       const perfect=!hit&&attack.lastDanger!=null&&attack.lastDanger<=.30;
       boss.perfect=attack.followup?(boss.perfect||perfect)&&!hit:perfect;
-      boss.dodgeText=hit?(shield>=18+stage*6+(boss.phase-1)*3?'シールド防御':'被弾！'):perfect?'直前回避！  +300':'回避成功';
+      const loss=attack.steps?18+boss.armor*9:18+stage*6+(boss.phase-1)*3;
+      boss.dodgeText=hit?(shield>=loss?'シールド防御':'被弾！'):perfect?'直前回避！  +300':'回避成功';
       for(const lane of attack.lanes)burst(lane,formation().front,'#ff7b51',20);
       shake=10;tone(75,.25,'sawtooth');
-      if(hit)damage(18+stage*6+(boss.phase-1)*3);
+      if(hit)damage(loss);
       else {
         if(perfect){
+          if(boss.multiform&&!settings.calm)slow=.25;
           evades++;score+=300;tone(1150,.25,'sine');burst(x,formation().front,'#7bfff0',36);
         }
         skillCharge=Math.min(100,skillCharge+(perfect?25:10));
@@ -938,12 +1073,17 @@ function updateBoss(boss,dt) {
       if(state!=='play')return;
     }
   } else if(boss.mode==='strike'&&boss.timer===0) {
+    if(attack.steps&&attack.step+1<attack.steps){
+      attack=ultimate(boss,attack.step+1);boss.mode='windup';boss.timer=attack.total;
+      updateBossHud(boss);return;
+    }
     if(attack.kind==='sweep'&&!attack.followup) {
       const safe=BOSS_LANES.find(l=>!attack.lanes.includes(l));
       const delay=powers.has('frost')?1.45:.95;
       attack={kind:'sweep',lanes:[safe],width:.3,timer:delay,total:delay,followup:true};
       boss.mode='windup';boss.timer=delay;announce('返しの薙ぎ払い！ もう一度回避！');updateBossHud(boss);return;
     }
+    boss.counter=boss.multiform&&boss.perfect;
     attack=null;boss.mode='exposed';boss.windowLength=boss.timer=powers.has('vortex')?4.8:3.4;boss.weakLane=BOSS_LANES[boss.round%3];
     if(powers.has('vortex'))powerEffect('vortex',boss.x,boss.z,.85);
     speak('コアが開いた！ 緑のレーンから一斉射撃！');announce('CORE EXPOSED · 弱点を狙え');
@@ -961,15 +1101,25 @@ function updateBoss(boss,dt) {
   updateBossHud(boss);
 }
 function hitBoss(boss,bullet) {
-  if(!boss.mode||boss.mode==='intro'||boss.mode==='dying')return;
+  if(!boss.mode||boss.mode==='intro'||boss.mode==='dying'||boss.mode==='transform')return;
   const weak=boss.mode==='exposed'&&nearestLane(bullet.originX)===boss.weakLane;
-  const amount=bullet.damage*(weak?2.6*(boss.perfect?1.5:1):boss.mode==='exposed'?.3:.12);
+  const counter=weak&&boss.counter;
+  if(counter){
+    boss.counter=false;
+    impact(boss.x,boss.z,'#ffed8a',.04);
+    floating('COUNTER  −5%',boss.x,boss.z,'#ffed8a');
+  }
+  const amount=(counter?boss.max*.05:0)+bullet.damage*(weak?2.6*(boss.perfect?1.5:1):boss.mode==='exposed'?.3:.12);
   boss.hp=Math.max(0,boss.hp-amount);boss.hit=.08;
   burst(boss.x+ (weak?boss.weakLane*.4:0),boss.z,weak?'#aaff8b':'#8bc1d4',weak?4:1);
   if(weak&&boss.armor>0) {
     boss.armorDamage+=amount;
     if(boss.armorDamage>=boss.max*.18) {
       impact(boss.x,boss.z,'#6ffff1',.058);
+      if(boss.multiform){
+        boss.fracture=.75;
+        burst(boss.armor===2?.35:-.35,boss.z,'#ffd18b',32);
+      }
       boss.armor--;boss.armorDamage=0;boss.timer=Math.min(powers.has('vortex')?5.4:4,boss.timer+.4);boss.windowLength=Math.max(boss.windowLength||3.4,boss.timer);score+=200;skillCharge=Math.min(100,skillCharge+25);
       if(powers.has('burst')){
         boss.hp=Math.max(0,boss.hp-boss.max*.06);
@@ -977,6 +1127,9 @@ function hitBoss(boss,bullet) {
       }
       burst(boss.x,boss.z,'#9ca9c2',35);shake=6;announce(`装甲破壊！ 残り ${boss.armor}`);tone(170,.3,'sawtooth');
     }
+  }
+  if(boss.multiform&&!boss.awake&&boss.hp<=boss.max*.5){
+    awaken(boss);return;
   }
   if(boss.hp===0) {
     impact(boss.x,boss.z,'#ffdf85',.09);
@@ -1066,11 +1219,11 @@ function update(dt) {
   const previous=x;
   if(axis) target=x=clampLane(x+axis*dt*2.65*settings.sensitivity/100);
   else x+=(target-x)*(1-Math.exp(-24*dt));
-  if(harborRun())followSquad(dt);
+  if(mode==='story')followSquad(dt);
   const velocity=(x-previous)/Math.max(dt,.001);
   lean+=(Math.max(-1,Math.min(1,velocity/2.65))-lean)*(1-Math.exp(-15*dt));
   const boss = objects.find(o => o.type === 'boss');
-  const speed = boss.z <= 18 ? 0 : 5.5 + stage * .5 + (sector>=3?1:0);
+  const speed = boss.z <= 18 ? 0 : mode==='story'&&stage===1 ? (distance>=57?8.5:7) : 5.5 + stage * .5 + (sector>=3?1:0);
   distance += speed * dt;
   for (const o of objects) {
     o.z -= speed * dt;
@@ -1104,7 +1257,7 @@ function update(dt) {
   shot -= dt;
   if (shot <= 0) {
     shot = Math.max(-dt,shot)+.23 / (fireRate*(overdrive>0?1.8:1));
-    const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < (o.kind?22:32) && (o.type !== 'boss' || (o.mode && !['intro','dying'].includes(o.mode)))).sort((a, b) => a.z - b.z)[0];
+    const enemy = objects.filter(o => !o.done && (o.type === 'enemy' || o.type === 'boss') && o.hp > 0 && o.z > 0 && o.z < (o.kind?22:32) && (o.type !== 'boss' || (o.mode && !['intro','transform','dying'].includes(o.mode)))).sort((a, b) => a.z - b.z)[0];
     if (enemy) {
       const critical=++shots%7===0;
       volley(enemy,critical);
@@ -1308,6 +1461,11 @@ function drawMonster2D(o) {
     for(let i=0;i<3;i++){line({x:side*26,y:-28},{x:side*(50+i*5),y:-12+i*7},shell,12);line({x:side*(50+i*5),y:-12+i*7},{x:side*(58+i*5),y:3},'#24344f',7);}
     ctx.fillStyle=shell;ctx.beginPath();ctx.ellipse(side*50,-48-Math.sin(time*3)*4,23,18,side*.4,0,7);ctx.fill();
     poly([{x:side*47,y:-67},{x:side*55,y:-94},{x:side*63,y:-60}],glow);
+  }
+  if(o.awake){
+    for(const side of [-1,1])for(let i=0;i<4;i++){
+      poly([{x:side*20,y:-45},{x:side*(48+i*12),y:-115+i*19},{x:side*32,y:-40+i*5}],glow);
+    }
   }
   ctx.fillStyle=shell;ctx.beginPath();ctx.ellipse(0,-47,40,32,0,0,7);ctx.fill();
   for(let i=-2;i<=2;i++)poly([{x:i*14-7,y:-67},{x:i*14,y:-88-Math.abs(i)*2},{x:i*14+7,y:-67}],'#91a0b7');

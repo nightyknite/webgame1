@@ -1,7 +1,7 @@
 import {loadPilot} from './pilot.js?v=19';
 import {Route,routePoint} from './route.js?v=17';
 import * as THREE from './vendor/three.module.js';
-import { createMonster } from './monster3d.js?v=19';
+import { createMonster } from './monster3d.js?v=22';
 export { createMonster };
 
 const WORLD_WIDTH = 6;
@@ -691,10 +691,11 @@ export class WorldModel {
     const intro=!s.calm&&monster?.mode==='intro'?Math.sin(Math.PI*monster.timer/1.7):0;
     const damping=1-Math.exp(-8*Math.min(.1,Math.max(0,s.time-(this.lastTime??s.time))));
     const bend=routePoint(25,s.distance*DEPTH,s.stage);
+    const surge=!s.calm&&monster?.mode==='transform'?Math.sin(Math.PI*monster.timer/1.35):0;
     const action=!s.calm&&s.overdrive>0?3:0;
     const lift=s.calm?0:(s.transition||0);
     const roadFov=mobile&&monster?.z>18?2*Math.atan(.30/this.camera.aspect)*180/Math.PI:0;
-    const fov=Math.max(roadFov,mobile?52+Math.max(0,s.count-80)*.026:43)+action+(monster?.z>18?s.stage+(s.sector>=3?2:0):0)-intro*6;
+    const fov=Math.max(roadFov,mobile?52+Math.max(0,s.count-80)*.026:43)+action+(monster?.z>18?s.stage+(s.sector>=3?2:0):0)-intro*6-surge*4;
     this.camera.fov+=(fov-this.camera.fov)*damping;this.camera.updateProjectionMatrix();
     const collapse=monster?.deathProgress||0;
     this.rubble.visible=collapse>0;
@@ -719,7 +720,7 @@ export class WorldModel {
       }
     });
     this.camera.position.x+=((mobile?0:1.4)+s.x*.8-this.camera.position.x)*damping;
-    this.camera.position.y+=((mobile?14.5:11.5)-intro*1.55-(action?1:0)+lift*10-this.camera.position.y)*damping;
+    this.camera.position.y+=((mobile?14.5:11.5)-intro*1.55-surge*1.4-(action?1:0)+lift*10-this.camera.position.y)*damping;
     this.camera.lookAt(s.x*.4+bend.x*.23+(s.calm?0:s.lean||0)*.32,bend.y*.09,mobile?-9:-12);if(!s.calm)this.camera.rotateZ((s.lean||0)*-.014+Math.sin(s.time*86)*(s.shake||0)*.0009);this.camera.updateMatrixWorld();
     if(this.stage!==s.stage) {this.stage=s.stage;this.scene.background.set(theme.sky);this.scene.fog.color.set(theme.sky);this.water.material.color.set(theme.water);this.road.material=this.deckMaterial||material(theme.road);this.sun.color.set(theme.sun);this.rim.color.set(theme.edge);}
     if(s.endingTime!=null){
@@ -825,7 +826,7 @@ export class WorldModel {
     const boss=s.objects.find(o=>o.type==='boss');
     this.weakLane.visible=boss?.mode==='exposed';
     if(this.weakLane.visible)this.weakLane.position.set(boss.weakLane*WORLD_WIDTH,.035,-5);
-    this.beams.forEach((beam,i)=>{beam.visible=!!s.attack?.active&&['breath','nova','sweep'].includes(s.attack.kind)&&i<s.attack.lanes.length;if(beam.visible)beam.position.set(s.attack.lanes[i]*WORLD_WIDTH,.65,-5);});
+    this.beams.forEach((beam,i)=>{beam.visible=!!s.attack?.active&&['breath','nova','sweep','inferno','eclipse'].includes(s.attack.kind)&&i<s.attack.lanes.length;if(beam.visible)beam.position.set(s.attack.lanes[i]*WORLD_WIDTH,.65,-5);});
     this.bulletBatch.count=Math.min(100,s.bullets.length);
     for(let i=0;i<this.bulletBatch.count;i++){const b=s.bullets[i];this.temp.rotation.set(0,0,0);const offset=routePoint(b.z*DEPTH,travel,s.stage);this.temp.position.set(b.x*WORLD_WIDTH+offset.x,.9+offset.y,-b.z*DEPTH);this.temp.scale.set(.059,.059,s.laser?1.35:.49);this.temp.updateMatrix();this.bulletBatch.setMatrixAt(i,this.temp.matrix);}this.bulletBatch.instanceMatrix.needsUpdate=true;
     this.particleBatch.count=Math.min(400,s.particles.length);
@@ -835,6 +836,39 @@ export class WorldModel {
 
 // Orthographic arena. Ground z is adjusted for the camera's 3:4 elevation
 // so a unit on the ground projects onto the exact same point as the HUD.
+// Eight columns of assault drones. Separate body, visor and walking struts
+// share four draw calls, regardless of how many columns are still attacking.
+function siegeColumns(parent){
+  const body=new THREE.InstancedMesh(crowdSphere,material(0xc02b54),224);
+  const visor=new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial({color:0xffbf70}),224);
+  const legs=[-1,1].map(()=>new THREE.InstancedMesh(cube,material(0x513157),224));
+  const parts=[body,visor,...legs],temp=new THREE.Object3D();
+  parent.add(...parts);
+  for(const part of parts)part.frustumCulled=false;
+  return (m,t)=>{
+    const set=(part,i,x,y,z,w,h,d)=>{
+      temp.position.set(x,y,z);temp.scale.set(w,h,d);temp.updateMatrix();
+      part.setMatrixAt(i,temp.matrix);
+    };
+    m.ranks((i,x,y,u)=>{
+      const step=Math.sin(t*11+i*1.9);
+      const height=.39+.05*Math.abs(step),px=x*10,pz=y*12.5+.24;
+      temp.rotation.set(0,Math.atan2(-u.dx,-u.dy),0);
+      set(body,i,px,height,pz,.22,.23,.225);
+      set(visor,i,px-u.dx*.17,height+.12,pz-u.dy*.17,.27,.08,.1);
+      for(let side=0;side<2;side++){
+        const d=side?1:-1;
+        temp.rotation.x=d*step*.54;
+        set(legs[side],i,px+d*u.dy*.12,.19,pz-d*u.dx*.12,.095,.34,.15);
+      }
+    });
+    for(const part of parts){
+      part.count=m.units.length*m.troops;
+      part.instanceMatrix.needsUpdate=true;
+    }
+  };
+}
+
 class MissionWorld {
   constructor(){
     this.camera=new THREE.OrthographicCamera(-10,10,10,-10,.1,150);
@@ -853,10 +887,25 @@ class MissionWorld {
     });
     const [arena,highway,reactor]=this.layers;
     const deck=surfaceMap(true);
-    this.roadMap=deck;
+    this.drawColumns=siegeColumns(reactor);
     const road=box(highway,0x283e61,[0,-.22,0],[20,.4,90]);
     road.material=new THREE.MeshStandardMaterial({map:deck});
-    deck.repeat.y=4.5;
+    const far=road.clone();
+    far.material=new THREE.MeshStandardMaterial({map:deck.clone()});
+    highway.add(far);
+    this.spans=[road,far];
+    const gap=this.gap=new THREE.Group();highway.add(gap);
+    this.ramp=new THREE.Group();gap.add(this.ramp);
+    box(this.ramp,0x128ba4,[0,.34,.65],[5.3,.26,3]).rotation.x=.23;
+    for(const sign of [-1,1]){
+      box(this.ramp,0x75ffea,[sign*2.58,.52,.65],[.18,.17,3]).rotation.x=.23;
+      box(gap,0xfe5a27,[0,-.18,sign*2.6-3.4],[19.6,.36,.28]);
+    }
+    this.chunks=[];
+    for(let i=0;i<17;i++){
+      const fragment=box(gap,i%3?0x475171:0xbc574c,[(i-8)*1.13,-.5,-2-i%4],[1.08,.55,1.8]);
+      this.chunks.push(fragment);
+    }
     this.markings=new THREE.Group();highway.add(this.markings);
     for(let side of [-1,1]){
       box(highway,0x73faff,[side*9.8,.08,0],[.16,.2,90]);
@@ -912,11 +961,18 @@ class MissionWorld {
     this.mech=fleet.find(f=>f.limit===150).group.children[0];
     this.pursuer=this.car.clone();
     this.pursuer.scale.setScalar(1.6);
+    // The skimmers share geometry. Tint only the pursuing car's hull.
+    const hull=this.pursuer.children.find(part=>part.isInstancedMesh);
+    hull.material=material(0xff495f);
+    for(const side of [-1,1]){
+      box(this.pursuer,0xf95855,[side*.66,1.12,.01],[.15,.16,1.8]);
+      box(this.car,0x67efff,[side*.62,1.03,-.1],[.13,.14,1.7]);
+    }
     box(this.pursuer,0xff2749,[0,1.44,-.24],[1.1,.2,.24]);
     highway.add(this.pursuer);
     highway.add(this.car);reactor.add(this.mech);
-    this.car.scale.setScalar(1.55);this.mech.scale.setScalar(1.8);
-    this.mech.position.set(0,.1,12);
+    this.car.scale.setScalar(1.55);this.mech.scale.setScalar(1.46);
+    this.mech.position.set(0,.1,2.22);
     for(const side of [-1,1]){
       const fin=box(this.car,0x46e5ff,[side*.55,1.1,.63],[.13,.12,1]);
       fin.rotation.y=side*.18;
@@ -942,9 +998,44 @@ class MissionWorld {
     }
     this.pool.push(g);this.scene.add(g);return g;
   }
-  render(renderer,m,size,w,h){
+  highway(m,calm){
+    const gap=m.units.find(u=>u.ramp);
+    const z=gap?gap.y*12.5:-34;
+    this.gap.visible=!!gap;
+    this.gap.position.z=z;
+    if(gap){
+      this.ramp.position.x=gap.x*10;
+      this.chunks.forEach((piece,i)=>{
+        const age=Math.max(0,gap.y+1.2-i%5*.09);
+        piece.position.y=-.43-age*age*3;
+        piece.rotation.set(age*(i%3-1),i*.71,age*(i%5-2));
+      });
+    }
+    // Two real spans leave a hole in the road. Anchor both UVs to travel.
+    this.spans.forEach((span,i)=>{
+      const from=i?-45:z-.8,to=i?z-6:45;
+      span.scale.z=to-from;span.position.z=(from+to)/2;
+      span.material.map.repeat.y=(to-from)/20;
+      span.material.map.offset.y=(m.road*12.5-to)/20;
+    });
+    this.markings.position.z=(m.road*12.5)%4;
+    for(const stripe of this.markings.children){
+      const dz=stripe.position.z+this.markings.position.z-z;
+      stripe.visible=Math.abs(stripe.position.x)>9||dz>0||dz< -7;
+    }
+    const lift=Math.sin(m.jump/.68*Math.PI);
+    const pitch=Math.cos(m.jump/.68*Math.PI);
+    this.car.position.set(m.x*10,.05+lift*3,m.y*12.5+1);
+    this.car.rotation.set(lift*pitch*-.82,(m.x-m.tx)*.55,(m.x-m.tx)*.38);
+    this.pursuer.position.set(m.x*8,.1,15.3-m.pursuit*4.6+lift*3);
+    if(!calm)this.camera.zoom=1+lift*.045;
+  }
+  render(renderer,m,size,w,h,calm){
     const k=20/size;
     Object.assign(this.camera,{left:-w*k/2,right:w*k/2,top:h*.53*k,bottom:-h*.47*k});
+    this.camera.zoom=1;
+    if(m.kind===1)this.highway(m,calm);
+    if(m.kind===2)this.drawColumns(m,Math.max(0,m.time));
     this.camera.updateProjectionMatrix();
     this.layers.forEach((l,i)=>l.visible=i===m.kind);
     const t=Math.max(m.time,0);
@@ -956,16 +1047,11 @@ class MissionWorld {
       const a=2*Math.PI*i/guards+t*.38;
       return {index:i,x:.23*Math.cos(a),z:2*Math.sin(a)};
     }),t,0,0,0,0,.5);
-    this.pursuer.position.set(m.x*8,.1,17-(m.pursuit||0)*4.7);
-    this.car.position.set(m.x*10,.05,m.y*12.5+1);
-    this.car.rotation.z=(m.x-m.tx)*.38;
-    this.car.rotation.y=(m.x-m.tx)*.55;
-    this.roadMap.offset.y=m.road*12.5/20;
-    this.markings.position.z=(m.road*12.5)%4;
-    this.mech.rotation.y=Math.atan2(-m.x,1.2-m.y);
-    this.mech.position.y=.1+Math.sin(t*4)*.08;
+    this.mech.rotation.y=Math.atan2(m.x,m.y);
+    this.mech.position.set(0,.1+Math.sin(t*4)*.08,2.22);
     this.pool.forEach(g=>g.visible=false);
     m.units.forEach((u,i)=>{
+      if(u.ramp)return;
       const g=this.unit(i);
       g.visible=true;
       const type=u.good?2:m.kind;
@@ -973,7 +1059,7 @@ class MissionWorld {
       g.position.set(u.x*10,.78,u.y*12.5+.58);
       g.rotation.y=type===1?0:t*2+i;
       g.rotation.x=type===2?t:0;
-      g.scale.setScalar(u.good?.73:1);
+      g.scale.setScalar(u.good?.73:m.kind===2?.94:1);
     });
     renderer.render(this.scene,this.camera);
   }

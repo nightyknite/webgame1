@@ -1,11 +1,11 @@
 'use strict';
 // The arena spans -1..1 on each axis. Both renderers and touch input share it.
 class Mission {
-  constructor(kind, squad) {
+  constructor(kind, squad, powers) {
     this.kind=kind;
-    this.title=['包囲網を突破せよ','高速道路を奪還せよ','巨神起動'][kind];
-    this.hint=['自動迎撃 · 全方向に動いて赤い円から脱出','水色で救援＆加速 · 赤を避けて追手を振り切れ','光るコアに照準を合わせ続けて破壊'][kind];
-    this.limit=[15,26,30][kind];
+    this.title=['包囲網を突破せよ','崩落する高速道路','巨神起動 · 八方包囲'][kind];
+    this.hint=['自動迎撃 · 全方向に動いて赤い円から脱出','左右移動で水色のジャンプ台へ · 赤は回避','赤いコアに照準を合わせ続けよう'][kind];
+    this.limit=[15,22,22][kind];
     this.penalty=0;
     this.time=-2.4;
     this.x=this.tx=0;
@@ -20,7 +20,28 @@ class Mission {
     this.armor=0;
     this.charge=0;
     this.goal=8;
-    this.road=0;
+    this.road=this.jump=this.jumps=this.pursuit=0;
+    this.storm=!!powers?.has('storm');
+    this.vortex=!!powers?.has('vortex');
+    this.legion=!!powers?.has('legion');
+    this.lockRadius=this.legion?.255:.19;
+    this.rampRadius=this.legion?.38:.29;
+    this.troops=28;
+    if(kind===2){
+      // Alternating flanks. A squad advances as its individual timer runs down.
+      for(const [i,sector] of [0,3,6,1,4,7,2,5].entries()){
+        const a=sector*Math.PI/4,limit=4.5+i*2.1+(this.vortex?2:0);
+        const dx=Math.sin(a),dy=-Math.cos(a);
+        this.units.push({dx,dy,x:dx*.76,y:dy*.76,ttl:limit,limit,charge:0});
+      }
+    }
+    const effects=[];
+    if(kind){
+      if(this.storm)effects.push(kind===1?'加速中は雷撃で障害物破壊':'雷撃で隣のコアも攻撃');
+      if(this.vortex)effects.push(kind===1?'追手を減速':'包囲を2秒遅延');
+      if(this.legion)effects.push(kind===1?'ジャンプ判定拡大':'照準拡大');
+    }
+    this.passive=effects.join(' ＋ ');
   }
   choose(i){
     if(!this.choice)return;
@@ -47,6 +68,7 @@ class Mission {
     }
     this.time+=dt;
     if(this.time<0)return event;
+    this.lossTime=Math.max(0,(this.lossTime||0)-dt);
     const norm=Math.max(1,Math.hypot(dx,dy));
     this.move(dx*dt*2.35/norm,dy*dt*2.35/norm);
     this.x+=(this.tx-this.x)*(1-Math.exp(-23*dt));
@@ -61,7 +83,8 @@ class Mission {
     this.armor-=absorbed;event.loss-=absorbed;
     // Optional rescue takes the loss out of its own reward, never the cleared squad.
     if(this.kind===0){this.penalty+=event.loss;event.loss=0;}
-    event.done=this.time>=this.limit||(this.kind===2&&this.points>=this.goal);
+    if(event.loss){this.lossTime=.68;this.loss=event.loss;}
+    event.done=this.time>=this.limit||(this.kind===2&&!this.units.length);
     return event;
   }
   flash(u,color,beam=false){
@@ -109,51 +132,101 @@ class Mission {
     if(this.level===1&&this.points>=12&&this.time<12)this.choice=3;
   }
   chase(dt,event){
-    const speed=.85+this.time*.018+(this.boost>0?.32:0);
+    const speed=.86+this.time*.016+(this.boost>0?.26:0);
+    this.jump=Math.max(0,this.jump-dt);
     this.road+=dt*speed;
-    this.pursuit=Math.max(0,(this.pursuit||0)+dt*(this.boost>0?-.58:.09));
+    this.pursuit=Math.max(0,this.pursuit+dt*(this.boost>0?-.58:this.vortex?.065:.12));
     if(this.pursuit>=1){
       event.loss+=6;this.pursuit=.32;this.flash(this,'#ff6b59');
     }
-    if(this.road>=this.next){
-      const lane=[0,1,0,-1,1,-1,0][this.wave++%7];
-      this.units.push({x:lane*.62,y:-1.1,good:false},
-        {x:(lane===1?-1:lane+1)*.62,y:-1.1,good:true});
-      this.next=this.road+1.3;
+    if(this.road>=this.next&&this.limit-this.time>1.65){
+      const index=this.wave++;
+      if(index%3===2){
+        const lane=[-1,0,1,0,-1][Math.floor(index/3)%5];
+        this.units.push({x:lane*.62,y:-1.1,ramp:true});
+        this.next=this.road+1.95;
+      }else{
+        const lane=[0,-1,1,0,0,1][(index-Math.floor(index/3))%6];
+        this.units.push({x:lane*.62,y:-1.1,good:false},
+          {x:(lane===1?-1:lane+1)*.62,y:-1.1,good:true});
+        this.next=this.road+1.4;
+      }
     }
     for(const u of this.units){
+      // Resolve a row on one line. Steering away from a rescued group
+      // must not cause a second collision with the crate beside it.
+      const crosses=u.y<=this.y&&u.y+dt*speed>=this.y;
       u.y+=dt*speed;
-      if(!u.used&&Math.abs(u.y-this.y)<.16&&Math.abs(u.x-this.x)<.25){
+      const dx=Math.abs(u.x-this.x);
+      if(u.ramp){
+        if(!u.passed&&u.y>=this.y){
+          u.passed=true;
+          u.cleared=dx<=this.rampRadius;
+          if(u.cleared){
+            this.jump=.68;this.jumps++;this.boost=1.25;
+            this.pursuit=0;event.score+=400;event.jump=true;
+          }else{
+            this.boost=0;event.loss+=12;this.pursuit=Math.min(1,this.pursuit+.24);
+          }
+          this.flash(this,u.cleared?'#73fff0':'#ff5364');
+        }
+        continue;
+      }
+      if(this.storm&&!u.good&&this.boost>0&&u.y>-.4){
+        u.used=true;event.score+=80;this.flash(u,'#ffe680',true);
+      }else if(!u.used&&crosses&&dx<.25){
         u.used=true;
-        if(u.good){this.points++;event.rescue=4;event.score=120;this.boost=1.2;}
-        else {event.loss+=5;this.pursuit+=.18;}
+        if(u.good){this.points++;event.rescue=4;event.score+=120;this.boost=1.5;}
+        else {event.loss+=5;this.pursuit=Math.min(1,this.pursuit+.18);}
         this.flash(u,u.good?'#55ffde':'#ff5476');
       }
     }
-    this.units=this.units.filter(u=>!u.used&&u.y<1.1);
+    this.units=this.units.filter(u=>!u.used&&u.y<(u.ramp?1.95:1.1));
+  }
+  // Share the marching ranks with the Canvas fallback and the WebGL batch.
+  ranks(draw){
+    let index=0;
+    for(const u of this.units){
+      for(let i=0;i<this.troops;i++){
+        const across=(i%7-3)*.051;
+        const depth=.072+Math.floor(i/7)*.053;
+        draw(index++,u.x+u.dx*depth-u.dy*across,u.y+u.dy*depth+u.dx*across,u);
+      }
+    }
   }
   mech(dt,event){
-    if(!this.units.length){
-      const a=++this.wave*2.4;
-      this.units.push({x:.68*Math.cos(a),y:.53*Math.sin(a)-.18,ttl:3.6});
+    let target,range=this.lockRadius;
+    for(const u of this.units){
+      const dist=Math.hypot(this.x-u.x,this.y-u.y);
+      if(dist<range){target=u;range=dist;}
     }
-    const u=this.units[0];
-    u.ttl-=dt;
-    u.x+=Math.sin(this.time*3)*dt*.19;
-    const locked=Math.hypot(this.x-u.x,this.y-u.y)<.24;
-    this.charge=Math.max(0,this.charge+dt*(locked?1.7*this.power:-2));
-    if(this.charge>=1||u.ttl<=0){
-      if(this.charge>=1){
-        this.points++;event.score=250;event.kills++;
-        this.flash(u,'#ffe785',true);
-      }else{event.loss=7;this.flash(u,'#ff5476');}
-      this.units=[];this.charge=0;
-    }
+    if(target)target.charge+=dt*(.86+.43*this.power);
+    this.lock=target;
+    this.charge=target?.charge||0;
+    this.units=this.units.filter(u=>{
+      u.ttl-=dt;
+      const radius=.4+.36*Math.max(0,u.ttl/u.limit);
+      u.x=u.dx*radius;u.y=u.dy*radius;
+      if(u.charge>=1){
+        this.points++;event.score+=250;event.kills+=this.troops;
+        this.fx.push({x:u.x,y:u.y,ox:0,oy:0,color:'#ffe785',beam:true,life:.32,blast:true});
+        if(this.storm)for(const v of this.units){
+          if(v!==u&&v.dx*u.dx+v.dy*u.dy>.6){
+            v.charge=Math.min(.9,v.charge+.32);
+            this.fx.push({x:v.x,y:v.y,ox:u.x,oy:u.y,color:'#ffe768',beam:true,life:.32});
+          }
+        }
+        this.lock=null;this.charge=0;return false;
+      }
+      if(u.ttl>0)return true;
+      if(this.lock===u){this.lock=null;this.charge=0;}
+      event.loss+=12;this.flash(u,'#ff5476');return false;
+    });
   }
   status(){
     const left=Math.ceil(this.limit-Math.max(0,this.time));
     return left+'s　'+['報酬 盾 +'+this.reward+(this.armor?' · 防御 '+this.armor:''),
-      '救援 +'+this.points*4+'人'+(this.boost?' BOOST':''),'コア '+this.points+' / '+this.goal][this.kind];
+      '救援 +'+this.points*4+'人 · 跳躍 '+this.jumps,'撃破 '+this.points*this.troops+' / '+this.goal*this.troops][this.kind];
   }
 }
 window.RushMission=Mission;

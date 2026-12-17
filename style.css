@@ -899,3 +899,10 @@ body:has(#fusion:not([hidden])) #toast {display:none}
   #draftHint,.draftKicker,.draftHelp {font-size:11px}
   #powers {left:12px;top:auto;bottom:10px;flex-direction:column}
 }
+
+#missionPower {font-size:12px;color:#ffdc88;font-weight:700}
+#missionPower:empty {display:none}
+@media (max-height:550px) and (orientation:landscape) {
+  #mission>div {width:24vw;white-space:normal;line-height:1.5}
+  #missionHint {left:14px;bottom:12px;width:22vw;text-align:left;line-height:1.7}
+}

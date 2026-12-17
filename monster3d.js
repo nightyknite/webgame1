@@ -238,6 +238,33 @@ export function createMonster(species=0) {
     }
     core.position.set(0,1.75,1.85);
   }
+  // The shoulder plates carry the outer fins. Breaking a plate detaches
+  // the whole section from the silhouette, including its luminous edge.
+  const sockets=plates.map(p=>p.position.clone());
+  const crown=new THREE.Group();body.add(crown);
+  crown.position.set(0,2.76,-1.14);
+  if(species){
+    plates.forEach((p,i)=>{
+      const d=i?1:-1;
+      scute(p,trim,[d*.35,0,.56],[d*1.77,1.26,.72],.47,.29);
+      scute(p,glow,[d*.62,.19,.88],[d*1.69,1.23,.78],.104,.082);
+    });
+    if(species===1){
+      for(const d of [-1,1])for(let i=0;i<5;i++){
+        const tip=[d*(2.2+i*.84),4.3-i*i*.24,-.68];
+        scute(crown,trim,[d*.78,.05,.03],tip,.29,.17);
+        curve(crown,glow,[[d*1.24,.36,.38],[tip[0]*.69,tip[1]*.61,.08],tip],.13);
+      }
+    }else{
+      const orbit=new THREE.Mesh(new THREE.TorusGeometry(3.46,.056,8,96),glow);
+      crown.add(orbit);
+      for(let i=0;i<12;i++){
+        const ray=new THREE.Group();ray.rotation.z=i*Math.PI/6;crown.add(ray);
+        scute(ray,trim,[0,3.2,0],[0,i%2?4.18:4.92,0],.37,.24);
+        orb(ray,glow,[0,3.63,.24],[.13,.25,.11]);
+      }
+    }
+  }
   // Moving core indicator remains readable when the shell opens.
   const halo=new THREE.Mesh(new THREE.TorusGeometry(.52,.045,8,40),glow);halo.position.copy(core.position);halo.position.z+=.08;body.add(halo);
   for(let i=0;i<4;i++){
@@ -245,9 +272,14 @@ export function createMonster(species=0) {
     const a=i*Math.PI/2;
     marker.position.set(Math.cos(a)*.63,Math.sin(a)*.63,0);halo.add(marker);
   }
-  root.userData={species,core,plates,legs,arms,wings,tail,body,halo,lowerJaw,pupil};
+  root.userData={species,core,plates,legs,arms,wings,tail,body,halo,lowerJaw,pupil,crown};
   root.userData.animate=(time,boss)=>{
     const winding=boss.mode==='windup',strike=boss.mode==='strike',exposed=boss.mode==='exposed';
+    const form=boss.awake?boss.mode==='transform'?1-boss.timer/1.35:1:0;
+    crown.visible=form>0;
+    crown.scale.setScalar(Math.max(.01,form*(1+Math.sin(time*4)*.035)));
+    crown.rotation.z=species===2?time*.38:0;
+    glow.emissiveIntensity=1.4+form*.8;
     const pulse=1+Math.sin(time*7)*.05;
     body.position.y=species===2?Math.sin(time*1.5)*.25:Math.sin(time*2)*.06;
     const smooth=t=>t*t*(3-2*t);
@@ -269,14 +301,21 @@ export function createMonster(species=0) {
     lids.forEach(lid=>lid.scale.y=1-load*.42+impact*.18);
     tendrils.forEach((m,i)=>{m.rotation.y=Math.sin(time*2+i)*.28;m.rotation.x=-load*.95+impact*.56;});
     body.position.z=impact*1.65-load*.48;
-    body.position.y-=load*.32+impact*.18;
+    body.position.y+=form*.45-load*.32-impact*.18;
     body.rotation.x=impact*.28-load*.16+(exposed?.08:0);
     body.rotation.z=Math.sin(time*2)*.025+(boss.hit||0)*.5;
     arms.forEach((arm,i)=>{arm.rotation.x=-.72*load+.68*impact+Math.sin(time*2+i)*.08;});
     legs.forEach((leg,i)=>{leg.rotation.z=Math.sin(time*(species===2?2:1.5)+i)*.07;});
     wings.forEach((wing,i)=>wing.rotation.y=(i?1:-1)*(.3+Math.sin(time*2)*.2+load*.45-impact*.25));
     tail.forEach((seg,i)=>seg.position.x=Math.sin(time*2+i*.4)*(.15+i*.06));
-    plates.forEach((p,i)=>{p.visible=(boss.armor??2)>i;p.rotation.z=(i?1:-1)*(exposed?.25:0);});
+    plates.forEach((p,i)=>{
+      const flying=boss.fracture>0&&boss.armor===i;
+      const d=i?1:-1,age=flying?1-boss.fracture/.75:0;
+      p.visible=(boss.armor??2)>i||flying;
+      p.position.copy(sockets[i]);
+      p.position.x+=d*age*4;p.position.y+=age*(3-7*age);p.position.z+=age*3;
+      p.rotation.z=d*((exposed?.25:0)+age*6);
+    });
     core.visible=exposed||boss.mode==='dying';halo.visible=core.visible;
     core.position.x=(boss.weakLane||0)*2.5;core.scale.setScalar(1);core.scale.set(.42*pulse,.42*pulse,.24);
     halo.position.x=core.position.x;halo.scale.setScalar(pulse);halo.rotation.z=time;
